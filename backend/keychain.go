@@ -792,6 +792,14 @@ func (k *Keychain) runSecurityBounded(timeout time.Duration, prompting bool, arg
 // /dev/null, so the child can never block reading from an inherited terminal
 // either.
 func (k *Keychain) runSecurityBoundedCtx(ctx context.Context, opStart time.Time, prompting bool, args ...string) (string, error) {
+	stdout, _, err := k.runSecurityStreams(ctx, opStart, prompting, args...)
+	return stdout, err
+}
+
+// runSecurityStreams is runSecurityBoundedCtx also returning what a
+// successful call wrote to stderr, which is where `-g` puts the password.
+// That stderr holds a secret: parse it, never log it or put it in an error.
+func (k *Keychain) runSecurityStreams(ctx context.Context, opStart time.Time, prompting bool, args ...string) (string, string, error) {
 	cmd := exec.CommandContext(ctx, k.security, args...)
 	cmd.WaitDelay = securityWaitDelay
 	var stdout, stderr bytes.Buffer
@@ -814,7 +822,7 @@ func (k *Keychain) runSecurityBoundedCtx(ctx context.Context, opStart time.Time,
 			if msg != "" {
 				base = fmt.Errorf("%w: %s", base, msg)
 			}
-			return "", &securityTimeoutError{err: base, prompting: prompting}
+			return "", "", &securityTimeoutError{err: base, prompting: prompting}
 		}
 		exitCode := -1
 		var exitErr *exec.ExitError
@@ -822,11 +830,11 @@ func (k *Keychain) runSecurityBoundedCtx(ctx context.Context, opStart time.Time,
 			exitCode = exitErr.ExitCode()
 		}
 		if exitCode == secItemNotFoundExitCode || strings.Contains(msg, itemNotFoundMessage) {
-			return "", errItemNotFound
+			return "", "", errItemNotFound
 		}
-		return "", fmt.Errorf("security %s: %s", args[0], securityFailureDetail(exitCode, msg, err))
+		return "", "", fmt.Errorf("security %s: %s", args[0], securityFailureDetail(exitCode, msg, err))
 	}
-	return stdout.String(), nil
+	return stdout.String(), stderr.String(), nil
 }
 
 // securityFailureDetail renders the diagnostic for a security invocation that
@@ -863,17 +871,23 @@ func redactPasswords(s string) string {
 	return securityPasswordLine.ReplaceAllString(s, "password: <redacted>")
 }
 
+// findPassword returns the item's password when passwordOnly is set, and its
+// attribute dump otherwise.
+//
+// `-w` alone is ambiguous: security prints a password containing any byte
+// outside printable ASCII as bare lowercase hex, so "é" comes out as "c3a9",
+// exactly as the password "c3a9" does. When -w output could be such a dump, a
+// second lookup with `-g` settles it (see parsePasswordLine). Anything that
+// cannot be hex needs only the one call.
 func (k *Keychain) findPassword(service string, passwordOnly bool) (string, error) {
-	var flag string
+	flag := "-g"
 	if passwordOnly {
 		flag = "-w"
-	} else {
-		flag = "-g"
 	}
 
-	// The generic and internet attempts share one promptOperationContext
-	// deadline rather than each getting their own: see that function's doc
-	// comment for why, and for what this does and does not bound.
+	// Every call below shares one promptOperationContext deadline rather than
+	// each getting its own: see that function's doc comment for why, and for
+	// what this does and does not bound.
 	ctx, cancel, start := k.promptOperationContext()
 	defer cancel()
 	prompting := k.interactive
@@ -881,16 +895,47 @@ func (k *Keychain) findPassword(service string, passwordOnly bool) (string, erro
 	// Try generic password first. A real failure here (not a "not found")
 	// means we cannot determine whether the item exists at all, so return
 	// immediately rather than masking it with an internet-password attempt.
-	out, err := k.runSecurityBoundedCtx(ctx, start, prompting, "find-generic-password", flag, "-s", service, k.keychainPath)
-	if err == nil {
-		return out, nil
+	subcommand := "find-generic-password"
+	out, err := k.runSecurityBoundedCtx(ctx, start, prompting, subcommand, flag, "-s", service, k.keychainPath)
+	if errors.Is(err, errItemNotFound) {
+		// Fall back to internet password.
+		subcommand = "find-internet-password"
+		out, err = k.runSecurityBoundedCtx(ctx, start, prompting, subcommand, flag, "-s", service, k.keychainPath)
 	}
-	if !errors.Is(err, errItemNotFound) {
-		return "", err
+	if err != nil || !passwordOnly || !hexDumpRegexp.MatchString(strings.TrimRight(out, "\n")) {
+		return out, err
 	}
 
-	// Fall back to internet password.
-	return k.runSecurityBoundedCtx(ctx, start, prompting, "find-internet-password", flag, "-s", service, k.keychainPath)
+	_, stderr, err := k.runSecurityStreams(ctx, start, prompting, subcommand, "-g", "-s", service, k.keychainPath)
+	if err != nil {
+		return "", err
+	}
+	return parsePasswordLine(stderr)
+}
+
+// hexDumpRegexp matches `-w` output that may be a hex dump.
+var hexDumpRegexp = regexp.MustCompile(`^(?:[0-9a-f]{2})+$`)
+
+// passwordLineRegexp matches the line `find-*-password -g` writes to stderr,
+// in its two unambiguous forms: `password: "text"`, where the text is literal,
+// and `password: 0x<HEX>  "escaped"`, used for anything security cannot quote.
+var passwordLineRegexp = regexp.MustCompile(`(?m)^password: (?:0x([0-9A-Fa-f]+)(?:[ \t].*)?|"(.*)")$`)
+
+// parsePasswordLine extracts the password from `-g` stderr. Its errors never
+// include the input, which holds the secret.
+func parsePasswordLine(stderr string) (string, error) {
+	m := passwordLineRegexp.FindStringSubmatchIndex(stderr)
+	if m == nil {
+		return "", errors.New("no readable \"password:\" line in security output")
+	}
+	if m[2] < 0 {
+		return stderr[m[4]:m[5]], nil
+	}
+	decoded, err := hexDecode(stderr[m[2]:m[3]])
+	if err != nil {
+		return "", errors.New("malformed hex-encoded password in security output")
+	}
+	return decoded, nil
 }
 
 func hexDecode(s string) (string, error) {
