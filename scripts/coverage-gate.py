@@ -33,7 +33,11 @@ def go(*args: str) -> str:
 def measure() -> dict[str, float]:
     with tempfile.TemporaryDirectory() as tmp:
         profile = pathlib.Path(tmp) / "coverage.out"
-        print(go("test", "-count=1", f"-coverprofile={profile}", "./..."), end="", flush=True)
+        # Not through go(): the test output is what explains a failure.
+        command = ["go", "test", "-count=1", f"-coverprofile={profile}", "./..."]
+        sys.stdout.flush()
+        if subprocess.run(command, cwd=ROOT).returncode != 0:
+            sys.exit("FAIL: go test failed")
         lines = profile.read_text(encoding="utf-8").splitlines()
 
     # "<file>:<range> <statements> <hit count>", after a "mode:" header.

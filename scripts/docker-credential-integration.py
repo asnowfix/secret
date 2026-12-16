@@ -28,6 +28,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -46,9 +47,24 @@ sensitive: list[str] = []
 
 
 def redact(text: str) -> str:
+    """Masks test secrets, and any 8-character piece of one: tools echo
+    fragments, as a flag parser does with an argument starting with "-"."""
+    hidden = bytearray(len(text))
     for value in sensitive:
-        text = text.replace(value, "<redacted>")
-    return text.strip()
+        for form in {value, json.dumps(value)[1:-1]}:
+            size = min(len(form), 8)
+            for piece in {form[i:i + size] for i in range(len(form) - size + 1)}:
+                at = text.find(piece)
+                while at >= 0:
+                    hidden[at:at + size] = b"\1" * size
+                    at = text.find(piece, at + 1)
+    out = []
+    for i, char in enumerate(text):
+        if not hidden[i]:
+            out.append(char)
+        elif i == 0 or not hidden[i - 1]:
+            out.append("<redacted>")
+    return "".join(out).strip()
 
 
 def record(status: str, name: str, detail: str = "") -> None:
@@ -62,25 +78,59 @@ def check(name: str, ok: bool, detail: str = "") -> bool:
 
 
 def new_secret(extra: str = "") -> str:
-    value = secrets.token_urlsafe(18) + extra
+    # The fixed first letter keeps a secret from ever looking like a flag.
+    value = "s" + secrets.token_urlsafe(18) + extra
     sensitive.append(value)
     return value
 
 
 def run(args: list[str], stdin: str = "", env: dict[str, str] | None = None,
         show_stderr: bool = False, timeout: int = 300) -> tuple[int, str, str]:
-    """Returns (exit code, stdout, stderr). show_stderr leaves the child's
-    stderr on the terminal, which also gives macOS keychain prompts their long,
-    interactive time limit."""
+    """Returns (exit code, stdout, stderr). show_stderr also prints the child's
+    stderr, redacted. If ours is a terminal the child gets a pseudo-terminal
+    there, which keeps the long, interactive time limit for macOS keychain
+    prompts."""
+    reader_fd = writer_fd = None
+    if show_stderr and os.name != "nt" and sys.stderr.isatty():
+        reader_fd, writer_fd = os.openpty()
+    chunks: list[bytes] = []
+
+    def drain() -> None:
+        try:
+            while chunk := os.read(reader_fd, 4096):
+                chunks.append(chunk)
+        except OSError:  # Linux reports the closed terminal this way
+            pass
+
     try:
-        done = subprocess.run(
-            args, input=stdin, env=env, stdout=subprocess.PIPE,
-            stderr=None if show_stderr else subprocess.PIPE,
-            encoding="utf-8", errors="replace", timeout=timeout,
+        proc = subprocess.Popen(
+            args, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE if writer_fd is None else writer_fd,
+            encoding="utf-8", errors="replace",
         )
+    finally:
+        if writer_fd is not None:
+            os.close(writer_fd)
+    reader = None
+    if reader_fd is not None:
+        reader = threading.Thread(target=drain, daemon=True)
+        reader.start()
+    try:
+        out, err = proc.communicate(stdin, timeout=timeout)
+        code = proc.returncode
     except subprocess.TimeoutExpired:
-        return 124, "", f"timed out after {timeout}s"
-    return done.returncode, done.stdout, done.stderr or ""
+        proc.kill()
+        proc.communicate()
+        code, out, err = 124, "", f"timed out after {timeout}s"
+    if reader is not None:
+        reader.join(5)
+        if not reader.is_alive():
+            os.close(reader_fd)
+        err = (err or "") + b"".join(chunks).decode("utf-8", "replace")
+    err = err or ""
+    if show_stderr and err.strip():
+        print(redact(err), file=sys.stderr, flush=True)
+    return code, out, err
 
 
 def helper(action: str, stdin: str = "") -> tuple[int, str]:
@@ -187,7 +237,7 @@ class Session:
         check("get the identity token back verbatim", *get_matches(other, "<token>", token))
 
         self.plain = self.tag + "-plain"
-        code, _, _ = run([self.secret_cli, "set", self.plain, "itest-plain", new_secret()], show_stderr=True)
+        code, _, _ = run([self.secret_cli, "set", "--", self.plain, "itest-plain", new_secret()], show_stderr=True)
         have_plain = check("create a non-Docker entry with `secret set`", code == 0, f"exit {code}")
 
         self.pause("list credentials; this also reads any real Docker entries, without printing them")
@@ -202,7 +252,7 @@ class Session:
                       set(mine) <= {hub, other} and not any(k.startswith(PREFIX) for k in entries),
                       "a non-Docker or prefixed test entry was listed")
 
-        code, out, _ = run([self.secret_cli, "password", PREFIX + hub], show_stderr=True)
+        code, out, _ = run([self.secret_cli, "password", "--", PREFIX + hub], show_stderr=True)
         check("`secret password` reads the helper's entry (cross-binary)",
               code == 0 and out.rstrip("\r\n") == second, f"exit {code}, value differs or unreadable")
 
@@ -382,8 +432,10 @@ class Session:
                 if not (code == 1 and out.strip() == NOT_FOUND):
                     left.append(PREFIX + url)
         if self.plain:
-            run([self.secret_cli, "delete", self.plain], show_stderr=True)
-            if run([self.secret_cli, "login", self.plain])[0] == 0:
+            # Output is captured: "did not find" is the expected answer when
+            # the entry is already gone or was never created.
+            run([self.secret_cli, "delete", "--", self.plain])
+            if run([self.secret_cli, "login", "--", self.plain])[0] == 0:
                 left.append(self.plain)
         if self.container and self.infra("rm", "-f", "-v", self.container)[0] != 0:
             record("FAIL", "cleanup", f"remove the container by hand: docker rm -f -v {self.container}")
