@@ -137,15 +137,14 @@ jobs:
             python3 -I scripts/docker-credential-integration.py --yes
           '
 
-  # macOS hosted runners are sometimes never assigned. This job never blocks a
-  # merge: check it by hand when a change touches macOS code.
+  # macOS hosted runners are sometimes never assigned, which cancels the job.
+  # ci-gate ignores a cancelled macOS job, but not a failed one.
   build-macos:
     name: build (macos-latest)
     # Pull requests are up to date with main before merging, so skip pushes.
     if: github.event_name != 'push'
     runs-on: macos-latest
     timeout-minutes: 10 # limits run time, not time waiting for a runner
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -154,7 +153,8 @@ jobs:
           cache: true
       - run: go build ./...
       - run: go vet ./...
-      - run: go test ./...
+      # Shorter than the job limit, so a hung test fails instead of being cancelled.
+      - run: go test -timeout 5m ./...
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -168,14 +168,16 @@ jobs:
     needs: [build, build-macos]
     runs-on: ubuntu-latest
     steps:
-      - name: Require Linux and Windows, report macOS
+      - name: Require Linux and Windows, and macOS unless it was cancelled
         env:
           BUILD: ${{ needs.build.result }}
           MACOS: ${{ needs.build-macos.result }}
         run: |
           echo "Linux and Windows: $BUILD"
-          echo "macOS (not enforced): $MACOS"
-          if [ "$MACOS" != success ] && [ "$MACOS" != skipped ]; then
-            echo "::warning::macOS job result: $MACOS. Check it before relying on macOS behaviour."
-          fi
-          [ "$BUILD" = success ]
+          echo "macOS: $MACOS"
+          [ "$BUILD" = success ] || exit 1
+          case "$MACOS" in
+            success|skipped) ;;
+            cancelled) echo "::warning::macOS did not complete (no runner or time limit): not verified." ;;
+            *) exit 1 ;;
+          esac
