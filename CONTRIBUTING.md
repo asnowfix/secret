@@ -2,6 +2,16 @@
 
 This guide covers setting up a local development environment on Windows or macOS, building and testing the project, and submitting a pull request. For architecture details and AI agent guidance see [AGENTS.md](AGENTS.md).
 
+## Coverage baseline
+
+CI fails if unit-test statement coverage drops below `.github/coverage-baseline.json`, which holds two figures per OS: `repo` (all packages) and `docker_helper` (`cmd/dockercredential.go` and `cmd/docker-credential-secret`). Check your platform with:
+
+```sh
+python3 -I scripts/coverage-gate.py
+```
+
+The baselines only go up. When your change raises coverage, run the same command with `--update` and commit the file; it refuses to lower a value. For the other platforms, copy the measured figures from the coverage table in that CI job's summary.
+
 ## Prerequisites — macOS
 
 Install the following tools via [Homebrew](https://brew.sh):

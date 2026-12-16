@@ -31,7 +31,7 @@ Which backends are *available at all* is compile-time, via Go build tags (`darwi
 
 ## Backend selection
 
-Set `SECRET_BACKEND` to override the platform default at runtime, for both the `secret` CLI and `git-credential-secret`:
+Set `SECRET_BACKEND` to override the platform default at runtime, for the `secret` CLI, `git-credential-secret` and `docker-credential-secret`:
 
 ```sh
 SECRET_BACKEND=passwords-app secret login my-service   # macOS: opt into the legacy Passwords.app backend
@@ -159,6 +159,45 @@ A credential stored this way is discoverable — and vice versa — by the plain
 Only `username`/`password` round-trip through the OS secret store; other credential attributes git's protocol supports (`authtype`, `oauth_refresh_token`, `password_expiry_utc`, ...) are not persisted, since `backend.Backend` has no fields for them.
 
 Under WSL, a WSL-built `git-credential-secret` trampolines to `git-credential-secret.exe` on the Windows host, the same way `secret` trampolines to `secret.exe` — see [WSL](#wsl-windows-subsystem-for-linux) above.
+
+## Docker credential helper
+
+A third binary, `docker-credential-secret`, implements Docker's [credential-helper protocol](https://docs.docker.com/go/credential-store/) so that `docker login` stores registry credentials in your OS secret store rather than base64-encoded in `config.json`.
+
+### Setup
+
+1. Put `docker-credential-secret` on your `PATH`. It ships in the same release archives as `secret`; from source, run `go install github.com/asnowfix/secret/cmd/docker-credential-secret@latest`. On Windows the file is `docker-credential-secret.exe`.
+2. In `~/.docker/config.json`, set `credsStore` (replacing any existing value, such as `desktop` or `osxkeychain`):
+
+   ```json
+   { "credsStore": "secret" }
+   ```
+
+   To use it for one registry only: `{ "credHelpers": { "registry.example.com": "secret" } }`.
+3. **Run `docker login` again for every registry.** Credentials already in `config.json` under `auths`, or held by another helper, are not migrated.
+
+Docker looks the helper up on the `PATH` of the process that runs it, so an IDE or other GUI application may need it in a system-wide directory.
+
+### Behaviour and limits
+
+- Entries are stored under `docker-credential::<server URL>`, for example `docker-credential::https://index.docker.io/v1/`. They appear in `secret list`, and `secret password` can read them.
+- They are not shared with Docker's own `osxkeychain`, `wincred` or `secretservice` helpers.
+- If the secret store is locked or unavailable, the Docker command fails with the reason. A macOS Keychain prompt raised during a build or pull is given the same time limit as for `secret` itself.
+- `docker logout` of a registry with no stored entry prints a warning.
+- `list` leaves out entries it cannot read, with a warning, because one failing entry would make `docker build` drop all credentials.
+- Windows Credential Manager holds at most 1280 characters; a longer token is refused.
+- On macOS a trailing newline in a secret is trimmed when it is read back.
+- `SECRET_BACKEND` and the WSL trampoline apply as for `secret`. Under WSL, `docker-credential-secret.exe` must be on the Windows `PATH`.
+
+### Testing it on your machine
+
+This builds the helper from a checkout and exercises it against your **real** secret store with throwaway entries, then `docker login`, `build` and `logout` against a temporary local registry. It does not read or write your `~/.docker/config.json`, removes what it creates, and pauses before steps that can raise a keychain prompt. It needs Python 3.12+, Go, and for the Docker part a running daemon (the images `registry:2` and `httpd:2` are pulled if missing).
+
+```sh
+python3 -I scripts/docker-credential-integration.py
+```
+
+`--yes` skips the pauses, `--skip-docker` tests the protocol only, `--docker-host` names a daemon on a non-standard socket. On Windows, use `python -I scripts\docker-credential-integration.py` if `python3` is not on your `PATH`.
 
 ## Backends
 

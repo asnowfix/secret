@@ -21,6 +21,11 @@ jobs:
       - run: go build ./...
       - run: go vet ./...
       - run: go test ./...
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      # Fails if coverage drops below .github/coverage-baseline.json.
+      - run: python3 -I scripts/coverage-gate.py --report-only
       # The Linux Secret Service backend (backend/libsecret.go) needs a real
       # D-Bus session with a Secret Service provider on it. There is no
       # Linux desktop available to verify this by hand, so this headless
@@ -119,4 +124,9 @@ jobs:
             fi
             echo "confirmed erase:"
             cat /tmp/git-credential-secret-fill-after-reject.out
+
+            # docker-credential-secret end to end against this same throwaway
+            # keyring and the runners Docker daemon: the protocol actions,
+            # then docker login, build and logout with a local test registry.
+            python3 -I scripts/docker-credential-integration.py --yes
           '
