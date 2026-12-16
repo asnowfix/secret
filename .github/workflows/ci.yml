@@ -4,17 +4,20 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+
+# A newer push to a PR cancels the older run, so stale macOS jobs do not queue up.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
-    # macOS runners are often never acquired (hosted capacity), which failed the
-    # whole run. Non-fatal: check the macOS job by hand before relying on it.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -133,3 +136,46 @@ jobs:
             # then docker login, build and logout with a local test registry.
             python3 -I scripts/docker-credential-integration.py --yes
           '
+
+  # macOS hosted runners are sometimes never assigned. This job never blocks a
+  # merge: check it by hand when a change touches macOS code.
+  build-macos:
+    name: build (macos-latest)
+    # Pull requests are up to date with main before merging, so skip pushes.
+    if: github.event_name != 'push'
+    runs-on: macos-latest
+    timeout-minutes: 10 # limits run time, not time waiting for a runner
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          cache: true
+      - run: go build ./...
+      - run: go vet ./...
+      - run: go test ./...
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      # Fails if coverage drops below .github/coverage-baseline.json.
+      - run: python3 -I scripts/coverage-gate.py
+
+  # The only check branch protection should require. always() matters: a skipped
+  # required check counts as passing, so this job must run and fail explicitly.
+  ci-gate:
+    if: always()
+    needs: [build, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require Linux and Windows, report macOS
+        env:
+          BUILD: ${{ needs.build.result }}
+          MACOS: ${{ needs.build-macos.result }}
+        run: |
+          echo "Linux and Windows: $BUILD"
+          echo "macOS (not enforced): $MACOS"
+          if [ "$MACOS" != success ] && [ "$MACOS" != skipped ]; then
+            echo "::warning::macOS job result: $MACOS. Check it before relying on macOS behaviour."
+          fi
+          [ "$BUILD" = success ]

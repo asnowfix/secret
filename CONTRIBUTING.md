@@ -190,4 +190,4 @@ goreleaser release --snapshot --clean --skip=publish   # build all artefacts wit
    ```
    `--fill` pre-populates the PR body from `.github/PULL_REQUEST_TEMPLATE.md`. Fill in all sections before submitting.
 
-4. Wait for CI green on `windows-latest`, `macos-latest`, and `ubuntu-latest` before requesting review.
+4. Wait for `ci-gate` to pass before requesting review. It requires the Windows and Linux builds only. Check the `build (macos-latest)` job yourself: it can fail or never get a runner without blocking the merge.
