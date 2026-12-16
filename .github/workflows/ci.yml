@@ -178,6 +178,7 @@ jobs:
           [ "$BUILD" = success ] || exit 1
           case "$MACOS" in
             success|skipped) ;;
-            cancelled) echo "::warning::macOS did not complete (no runner or time limit): not verified." ;;
+            # "abandoned": GitHub never assigned a runner. "cancelled": time limit.
+            cancelled|abandoned) echo "::warning::macOS did not complete ($MACOS): not verified." ;;
             *) exit 1 ;;
           esac
