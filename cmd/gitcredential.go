@@ -111,6 +111,9 @@ func applyGitCredentialURL(in *gitCredentialInput, raw string) {
 // backend.Backend is keyed on (see backend/backend.go). Returns "" if there
 // is nothing usable to key on.
 //
+// This is the bare-host key; with a username git also sends, the per-account
+// key is gitCredentialUserKey (#84).
+//
 // It is deliberately keyed on host alone — protocol dropped, path folded in
 // only when git actually sent one — rather than a namespaced key such as
 // "protocol://host/path":
@@ -151,6 +154,26 @@ func gitCredentialServiceKey(in gitCredentialInput) string {
 		return in.host
 	}
 	return in.host + "/" + strings.TrimPrefix(in.path, "/")
+}
+
+// gitCredentialUserKey is the per-account service key used whenever git sent a
+// username: "user@host", with "/path" appended when git sent one (#84), i.e.
+// the username prefixed to gitCredentialServiceKey's result. Two accounts on
+// one host therefore get two items instead of fighting over the bare-host
+// item. Returns "" when there is no username or nothing to key on.
+//
+// The key is deliberately not namespaced (no "git:" prefix), so `secret list`
+// prints exactly what `secret delete` accepts, and entries made by `secret
+// set user@host ...` and by the helper share one namespace. A service string
+// containing '@' was verified on the macOS Keychain (generic and internet
+// classes, #84); Windows Credential Manager and Secret Service treat the
+// service as an opaque string.
+func gitCredentialUserKey(in gitCredentialInput) string {
+	bare := gitCredentialServiceKey(in)
+	if bare == "" || in.username == "" {
+		return ""
+	}
+	return in.username + "@" + bare
 }
 
 // RunGitCredentialHelper implements the git credential-helper protocol for
@@ -264,29 +287,64 @@ func runGitCredentialHelper(b backend.Backend, op string, stdin io.Reader, stdou
 // it is safe to print — the same reasoning gitCredentialStore and
 // gitCredentialErase already rely on for their own stderr diagnostics.
 func gitCredentialGet(b backend.Backend, in gitCredentialInput, stdout, stderr io.Writer) {
-	service := gitCredentialServiceKey(in)
-	if service == "" {
+	bare := gitCredentialServiceKey(in)
+	if bare == "" {
 		return
 	}
+	if in.username == "" {
+		// No username: only the bare-host key is consulted. Never guess among
+		// user@host items (#84): git prompts, and the username it then sends on
+		// store is recorded under user@host.
+		gitCredentialGetFrom(b, bare, "", stdout, stderr)
+		return
+	}
+	// A username was sent: the user@host item first, then the bare-host item
+	// only if its stored username matches.
+	userKey := gitCredentialUserKey(in)
+	if gitCredentialGetFrom(b, userKey, in.username, stdout, stderr) != getMiss {
+		return
+	}
+	gitCredentialGetFrom(b, bare, in.username, stdout, stderr)
+}
+
+type getOutcome int
+
+const (
+	// getMiss: definitively nothing to offer from this key (not found, or the
+	// stored username is not the wanted one); the caller may try another key.
+	getMiss getOutcome = iota
+	// getAnswered: a credential was written to stdout.
+	getAnswered
+	// getFailed: an indeterminate failure, already reported on stderr; the
+	// caller must not fall back to another key.
+	getFailed
+)
+
+// gitCredentialGetFrom answers a get from the item stored under service. wantUser,
+// when non-empty, narrows the match: a different stored username is a miss.
+func gitCredentialGetFrom(b backend.Backend, service, wantUser string, stdout, stderr io.Writer) getOutcome {
 	username, err := b.GetUsername(service)
 	if err != nil {
 		reportGitCredentialGetMiss(stderr, service, err)
-		return
+		var notFound *backend.ErrNotFound
+		if errors.As(err, &notFound) {
+			return getMiss
+		}
+		return getFailed
 	}
-	if in.username != "" && in.username != username {
+	if wantUser != "" && wantUser != username {
 		// Git supplied a username to narrow the match (e.g. from a
-		// https://user@host/... remote URL). This backend keeps one
-		// username per service, so if it doesn't match, there is nothing to
-		// offer for the username git actually asked about.
-		return
+		// https://user@host/... remote URL), and this item belongs to another.
+		return getMiss
 	}
 	password, err := b.GetPassword(service)
 	if err != nil {
 		reportGitCredentialGetMiss(stderr, service, err)
-		return
+		return getFailed
 	}
 	fmt.Fprintf(stdout, "username=%s\n", username)
 	fmt.Fprintf(stdout, "password=%s\n", password)
+	return getAnswered
 }
 
 // reportGitCredentialGetMiss writes a diagnostic for a gitCredentialGet
@@ -311,10 +369,46 @@ func reportGitCredentialGetMiss(stderr io.Writer, service string, err error) {
 // either way (gitcredentials(7): "For a store or erase operation, the
 // helper's output is ignored").
 func gitCredentialStore(b backend.Backend, in gitCredentialInput, stderr io.Writer) {
-	service := gitCredentialServiceKey(in)
-	if service == "" || in.password == "" {
+	bare := gitCredentialServiceKey(in)
+	if bare == "" || in.password == "" {
 		return
 	}
+	if in.username == "" {
+		// No username to key on: current behaviour, bare-host key (#47, #49).
+		gitCredentialStoreAt(b, bare, in, stderr)
+		return
+	}
+	// A username was sent (#84): record it under user@host, then keep an
+	// existing bare-host entry for the same account in step.
+	if gitCredentialStoreAt(b, gitCredentialUserKey(in), in, stderr) {
+		gitCredentialRefreshBare(b, bare, in, stderr)
+	}
+}
+
+// gitCredentialRefreshBare updates the password of the bare-host entry after a
+// user@host store, so credentials created by `secret set host <user> <token>`
+// (or by earlier versions) do not go stale. It only ever replaces an existing
+// entry whose stored username equals the incoming one: it never creates a
+// bare entry, never touches one for a different username, and deletes nothing
+// else. An unreadable or ambiguous bare entry is left alone (#47, #49).
+func gitCredentialRefreshBare(b backend.Backend, bare string, in gitCredentialInput, stderr io.Writer) {
+	current, err := b.GetUsername(bare)
+	if err != nil {
+		var notFound *backend.ErrNotFound
+		if !errors.As(err, &notFound) {
+			fmt.Fprintf(stderr, "git-credential-secret: could not read the existing credential for '%s', leaving it as is: %v\n", bare, err)
+		}
+		return
+	}
+	if current != in.username {
+		return
+	}
+	gitCredentialStoreAt(b, bare, in, stderr)
+}
+
+// gitCredentialStoreAt writes in's credential under service, applying the
+// #47/#49 guards, and reports whether the item now holds it.
+func gitCredentialStoreAt(b backend.Backend, service string, in gitCredentialInput, stderr io.Writer) bool {
 	// This is the non-interactive counterpart of the "[y/N]" overwrite
 	// prompt in `secret set` (cmd/set.go). Git cannot answer a prompt, so the
 	// guard takes the prompt's default, N, whenever "yes" would rest on
@@ -330,7 +424,7 @@ func gitCredentialStore(b backend.Backend, in gitCredentialInput, stderr io.Writ
 		} else {
 			fmt.Fprintf(stderr, "git-credential-secret: a credential for a different username is already stored for '%s', not replacing it with this one (username %q, stored %q): to replace it deliberately run `secret set %s <user> <password>`, or remove it with `secret delete %s`\n", service, in.username, current, service, service)
 		}
-		return
+		return false
 	}
 	// Add is not guaranteed to replace an existing credential on every
 	// backend — the macOS Keychain backend's `security add-generic-password`
@@ -344,7 +438,7 @@ func gitCredentialStore(b backend.Backend, in gitCredentialInput, stderr io.Writ
 		var ambiguous *backend.ErrAmbiguous
 		if errors.As(err, &ambiguous) {
 			fmt.Fprintf(stderr, "git-credential-secret: %d items are stored for '%s', not replacing any of them: %s\n", ambiguous.Count, service, ambiguousRemedy(service))
-			return
+			return false
 		}
 		if !errors.As(err, &notFound) {
 			fmt.Fprintf(stderr, "git-credential-secret: could not remove existing credential for '%s' before store: %v\n", service, err)
@@ -352,7 +446,9 @@ func gitCredentialStore(b backend.Backend, in gitCredentialInput, stderr io.Writ
 	}
 	if err := b.Add(service, in.username, in.password); err != nil {
 		fmt.Fprintf(stderr, "git-credential-secret: failed to store credential for '%s': %v\n", service, err)
+		return false
 	}
+	return true
 }
 
 // gitCredentialErase removes a stored credential git has determined is
@@ -361,10 +457,17 @@ func gitCredentialStore(b backend.Backend, in gitCredentialInput, stderr io.Writ
 // asking to erase. If the request carries a username and the stored one
 // cannot be read at all, the erase is refused rather than guessed at: see
 // classifyEraseTarget.
+//
+// With a username (#84) only the user@host item is targeted, never the
+// bare-host one: an erase naming alice must not remove a bare entry that may
+// belong to anyone, and the bare entry is left for `secret delete <host>`.
 func gitCredentialErase(b backend.Backend, in gitCredentialInput, stderr io.Writer) {
 	service := gitCredentialServiceKey(in)
 	if service == "" {
 		return
+	}
+	if in.username != "" {
+		service = gitCredentialUserKey(in)
 	}
 	if in.username != "" {
 		current, err := b.GetUsername(service)

@@ -141,3 +141,20 @@ func TestUsernameFromCred_SetUserName(t *testing.T) {
 		t.Fatalf("usernameFromCred(UserName: %q) = %q, want %q", "bob", got, "bob")
 	}
 }
+
+// #84: git-credential-secret keys credentials on "user@host". Credential
+// Manager's TargetName is an opaque string, so '@' round-trips through the
+// UTF-16 conversion and enumeration unchanged, and user@host, a second user
+// and the bare host remain three distinct names.
+func TestFilterGenericTargetNames_ServiceWithAtSign(t *testing.T) {
+	creds := []*nativeCredential{
+		{Type: credTypeGeneric, TargetName: mustUTF16Ptr(t, "bob@github.com")},
+		{Type: credTypeGeneric, TargetName: mustUTF16Ptr(t, "alice@github.com")},
+		{Type: credTypeGeneric, TargetName: mustUTF16Ptr(t, "github.com")},
+	}
+	got := filterGenericTargetNames(creds)
+	want := []string{"alice@github.com", "bob@github.com", "github.com"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("filterGenericTargetNames() = %v, want %v", got, want)
+	}
+}
