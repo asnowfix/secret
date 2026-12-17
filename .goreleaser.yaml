@@ -10,10 +10,11 @@ before:
     # metadata and keep debug symbols to reduce AV false positives") into the
     # main package it's invoked for — Go auto-links a resource_windows.syso
     # only from the same directory as the main package being built. Copying
-    # it into cmd/git-credential-secret gives that binary the same metadata
-    # (and the same Darwin-CGO-linker guard the "_windows" suffix provides)
-    # as the root secret.exe build.
+    # it into cmd/git-credential-secret and cmd/docker-credential-secret gives
+    # those binaries the same metadata (and the same Darwin-CGO-linker guard
+    # the "_windows" suffix provides) as the root secret.exe build.
     - cp resource_windows.syso cmd/git-credential-secret/resource_windows.syso
+    - cp resource_windows.syso cmd/docker-credential-secret/resource_windows.syso
 
 builds:
   - id: secret-darwin
@@ -98,6 +99,50 @@ builds:
       - windows
     goarch:
       - amd64
+
+  # docker-credential-secret is Docker's equivalent of the above:
+  # `"credsStore": "secret"` makes Docker exec `docker-credential-secret` by
+  # name on PATH. Same CGO rules and same archive bundling.
+  - id: docker-credential-secret-darwin
+    main: ./cmd/docker-credential-secret
+    binary: docker-credential-secret
+    env:
+      # Must match secret-darwin: this binary links package cmd, which
+      # imports backend, whose backend_darwin.go unconditionally references
+      # the cgo-based PasswordsApp backend (backend/passwords_app.go).
+      - CGO_ENABLED=1
+    goos:
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X github.com/asnowfix/secret/cmd.version={{ .Tag }}
+
+  - id: docker-credential-secret-linux
+    main: ./cmd/docker-credential-secret
+    binary: docker-credential-secret
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X github.com/asnowfix/secret/cmd.version={{ .Tag }}
+
+  - id: docker-credential-secret-windows
+    main: ./cmd/docker-credential-secret
+    binary: docker-credential-secret
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - windows
+    goarch:
+      - amd64
+    ldflags:
+      - -X github.com/asnowfix/secret/cmd.version={{ .Tag }}
 
 archives:
   - id: secret

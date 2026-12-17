@@ -1,0 +1,14 @@
+{
+  "darwin": {
+    "docker_helper": 100.0,
+    "repo": 72.5
+  },
+  "linux": {
+    "docker_helper": 100.0,
+    "repo": 67.8
+  },
+  "windows": {
+    "docker_helper": 100.0,
+    "repo": 58.6
+  }
+}
