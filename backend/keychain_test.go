@@ -2037,3 +2037,72 @@ func TestSecurityBoundsRespectCap(t *testing.T) {
 			securityCommandTimeout, securityWaitDelay, worst, maxExternalCallTimeout)
 	}
 }
+
+// #84: git-credential-secret keys credentials on "user@host". The service is
+// passed to `security -s` as one argv element, so '@' needs no escaping and
+// two users on one host are separate lookups (verified live against a real
+// keychain, generic and internet classes, on 2026-12-17).
+func TestKeychain_ServiceWithAtSign(t *testing.T) {
+	t.Parallel()
+
+	t.Run("lookups and delete pass user@host as one -s argument", func(t *testing.T) {
+		t.Parallel()
+		k := newStandInKeychain(t, standInTimeout, map[string]securityResponse{
+			"find-generic-password -g": {stdout: attributeDump("alice")},
+			"delete-generic-password":  {exitCode: 0},
+			"find-generic-password -w": {stdout: "pw\n"},
+		})
+		if _, err := k.GetUsername("alice@github.com"); err != nil {
+			t.Fatalf("GetUsername() error = %v", err)
+		}
+		if _, err := k.GetPassword("bob@github.com"); err != nil {
+			t.Fatalf("GetPassword() error = %v", err)
+		}
+		if err := k.Delete("alice@github.com"); err != nil {
+			t.Fatalf("Delete() error = %v", err)
+		}
+		assertInvocations(t, k, [][]string{
+			{"find-generic-password", "-g", "-s", "alice@github.com", k.keychainPath},
+			{"find-generic-password", "-w", "-s", "bob@github.com", k.keychainPath},
+			{"delete-generic-password", "-s", "alice@github.com", k.keychainPath},
+		})
+	})
+
+	t.Run("internet-password class falls back with the same service", func(t *testing.T) {
+		t.Parallel()
+		k := newStandInKeychain(t, standInTimeout, map[string]securityResponse{
+			"find-generic-password -w":  {exitCode: secItemNotFoundExitCode},
+			"find-internet-password -w": {stdout: "pw\n"},
+		})
+		if _, err := k.GetPassword("carol@example.com"); err != nil {
+			t.Fatalf("GetPassword() error = %v", err)
+		}
+		assertInvocations(t, k, [][]string{
+			{"find-generic-password", "-w", "-s", "carol@example.com", k.keychainPath},
+			{"find-internet-password", "-w", "-s", "carol@example.com", k.keychainPath},
+		})
+	})
+
+	t.Run("Add passes user@host as the service and the user as the account", func(t *testing.T) {
+		t.Parallel()
+		k := newStandInKeychain(t, standInTimeout, map[string]securityResponse{"add-generic-password": {exitCode: 0}})
+		if err := k.Add("alice@github.com", "alice", "pw"); err != nil {
+			t.Fatalf("Add() error = %v", err)
+		}
+		assertInvocations(t, k, [][]string{
+			{"add-generic-password", "-s", "alice@github.com", "-a", "alice", "-w", "pw", "-T", securityBinary, k.keychainPath},
+		})
+	})
+
+	t.Run("List shows user@host entries (generic and internet) as stored", func(t *testing.T) {
+		t.Parallel()
+		got, err := parseKeychainDumpServices("class: \"genp\"\nattributes:\n    \"svce\"<blob>=\"alice@github.com\"\nclass: \"genp\"\nattributes:\n    \"svce\"<blob>=\"github.com\"\nclass: \"inet\"\nattributes:\n    \"srvr\"<blob>=\"carol@example.com\"\n")
+		if err != nil {
+			t.Fatalf("parseKeychainDumpServices() error = %v", err)
+		}
+		want := []string{"alice@github.com", "carol@example.com", "github.com"}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("got %v, want %v", got, want)
+		}
+	})
+}

@@ -1060,3 +1060,77 @@ func TestDbusCallTimeoutRespectsCap(t *testing.T) {
 			promptWaitTimeout, dbusCallTimeout)
 	}
 }
+
+// #84: git-credential-secret keys credentials on "user@host". The Secret
+// Service backend passes the service string through as the opaque "service"
+// attribute, matched exactly: two users on one host are two items, and the
+// bare host is a third, distinct one.
+func TestSecretService_ServiceWithAtSign(t *testing.T) {
+	t.Run("Add stores the service verbatim", func(t *testing.T) {
+		bus := newFakeBus(t)
+		var gotProps map[string]dbus.Variant
+		bus.register(&fakeObject{
+			path: defaultAlias,
+			call: func(method string, args []interface{}) *dbus.Call {
+				gotProps, _ = args[0].(map[string]dbus.Variant)
+				return &dbus.Call{Body: []interface{}{dbus.ObjectPath("/item/1"), rootPath}}
+			},
+		})
+		s := newTestService(bus)
+		if err := s.Add("alice@github.com", "alice", "pw"); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		attrs := gotProps[itemAttrsProp].Value().(map[string]string)
+		if attrs[attrService] != "alice@github.com" || attrs[attrUsername] != "alice" {
+			t.Fatalf("unexpected attributes: %v", attrs)
+		}
+	})
+
+	t.Run("lookups search on the exact service attribute", func(t *testing.T) {
+		// Two usernames on one host plus the bare host: each lookup must
+		// search for its own service string and see only its own item.
+		items := map[string]struct {
+			path     dbus.ObjectPath
+			username string
+		}{
+			"alice@github.com": {"/item/alice", "alice"},
+			"bob@github.com":   {"/item/bob", "bob"},
+			"github.com":       {"/item/bare", "alice"},
+		}
+		bus := newFakeBus(t)
+		var searched []string
+		bus.register(&fakeObject{
+			path: secretsPath,
+			call: func(method string, args []interface{}) *dbus.Call {
+				attrs := args[0].(map[string]string)
+				searched = append(searched, attrs[attrService])
+				var found []dbus.ObjectPath
+				if it, ok := items[attrs[attrService]]; ok {
+					found = append(found, it.path)
+				}
+				return &dbus.Call{Body: []interface{}{found, []dbus.ObjectPath(nil)}}
+			},
+		})
+		for svc, it := range items {
+			svc, it := svc, it
+			bus.register(&fakeObject{path: it.path, prop: func(string) (dbus.Variant, error) {
+				return dbus.MakeVariant(map[string]string{attrService: svc, attrUsername: it.username, attrSchema: appSchema}), nil
+			}})
+		}
+		s := newTestService(bus)
+		for svc, it := range items {
+			got, err := s.GetUsername(svc)
+			if err != nil || got != it.username {
+				t.Fatalf("GetUsername(%q) = %q, %v; want %q", svc, got, err, it.username)
+			}
+		}
+		if _, err := s.GetUsername("carol@github.com"); err == nil {
+			t.Fatal("a user@host that was never stored must be not-found")
+		}
+		for _, svc := range searched {
+			if _, ok := items[svc]; !ok && svc != "carol@github.com" {
+				t.Fatalf("searched on unexpected service %q", svc)
+			}
+		}
+	})
+}
