@@ -145,9 +145,18 @@ func TestExitCodeConstants(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // standInTimeout is the timeout given to a Keychain driven by a responsive
-// stand-in. It is generous relative to running a two-line shell script, and
-// still bounds the test if the stand-in ever misbehaves.
-const standInTimeout = 5 * time.Second
+// stand-in, in tests that assert classification (exit codes, parsing, error
+// types) and nothing about timing. It is deliberately far above any
+// production bound: exec latency balloons when another Go toolchain process
+// is concurrently spawning subprocesses on the same machine, and a 5s bound
+// was observed (issue #59) turning that into a spurious timeout
+// classification. It still bounds the test if the stand-in ever misbehaves.
+// It is test-only and unrelated to externalCallTimeout / maxExternalCallTimeout
+// (timeouts.go), so it may exceed that ceiling.
+//
+// Tests that deliberately assert timeout behaviour must not use it: they use
+// hangTimeout (or their own short bound) with a stand-in that never exits.
+const standInTimeout = 30 * time.Second
 
 // hangTimeout is the timeout given to a Keychain driven by the stand-in that
 // never exits. Assertions about elapsed time are made against this value, not
