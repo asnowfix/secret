@@ -111,6 +111,16 @@ jobs:
               exit 1
             fi
 
+            # 2b. store carried a username and this get carries none: the one
+            # user@host item for the host is returned (#84).
+            printf "protocol=https\nhost=example.com\n\n" \
+              | GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c credential.helper=$HELPER credential fill \
+              > /tmp/git-credential-secret-fill-nouser.out
+            if ! grep -qx "password=citestpw" /tmp/git-credential-secret-fill-nouser.out; then
+              echo "username-less git credential fill did not return the single user@host credential" >&2
+              exit 1
+            fi
+
             # 3. reject: erase the credential through "git credential reject"
             # (-> the helpers erase op), then confirm a subsequent fill no
             # longer finds it. With no other helper configured and terminal

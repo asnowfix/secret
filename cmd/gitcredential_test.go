@@ -898,31 +898,185 @@ func TestRunGitCredentialHelper_GetUserKeyed(t *testing.T) {
 }
 
 func TestRunGitCredentialHelper_EraseUserKeyed(t *testing.T) {
-	t.Run("erase with a username deletes user@host only, never the bare key", func(t *testing.T) {
+	erase := func(b backend.Backend, user string) string {
+		var stdout, stderr bytes.Buffer
+		runGitCredentialHelper(b, "erase", strings.NewReader("protocol=https\nhost=github.com\nusername="+user+"\n\n"), &stdout, &stderr)
+		return stderr.String()
+	}
+
+	t.Run("erase clears user@host and a same-user bare entry, not another account", func(t *testing.T) {
 		b := newFakeGitCredentialBackend()
 		b.creds["alice@github.com"] = [2]string{"alice", "alice-pw"}
 		b.creds["bob@github.com"] = [2]string{"bob", "bob-pw"}
 		b.creds["github.com"] = [2]string{"alice", "alice-pw"}
-		var stdout, stderr bytes.Buffer
-		runGitCredentialHelper(b, "erase", strings.NewReader("protocol=https\nhost=github.com\nusername=alice\n\n"), &stdout, &stderr)
+		erase(b, "alice")
 		if _, ok := b.creds["alice@github.com"]; ok {
 			t.Fatal("alice@github.com was not erased")
+		}
+		if _, ok := b.creds["github.com"]; ok {
+			t.Fatal("alice's bare entry was not erased")
 		}
 		if _, ok := b.creds["bob@github.com"]; !ok {
 			t.Fatal("bob's entry was erased")
 		}
+	})
+
+	t.Run("erase leaves a bare entry for a different username", func(t *testing.T) {
+		b := newFakeGitCredentialBackend()
+		b.creds["alice@github.com"] = [2]string{"alice", "alice-pw"}
+		b.creds["github.com"] = [2]string{"bob", "bob-pw"}
+		erase(b, "alice")
+		if _, ok := b.creds["alice@github.com"]; ok {
+			t.Fatal("alice@github.com was not erased")
+		}
 		if _, ok := b.creds["github.com"]; !ok {
-			t.Fatal("the bare entry was erased")
+			t.Fatal("a bare entry for another username was erased")
 		}
 	})
 
-	t.Run("erase with a username and only a bare entry deletes nothing", func(t *testing.T) {
+	t.Run("erase with only a same-user bare entry clears it", func(t *testing.T) {
 		b := newFakeGitCredentialBackend()
 		b.creds["github.com"] = [2]string{"alice", "alice-pw"}
-		var stdout, stderr bytes.Buffer
-		runGitCredentialHelper(b, "erase", strings.NewReader("protocol=https\nhost=github.com\nusername=alice\n\n"), &stdout, &stderr)
+		erase(b, "alice")
+		if _, ok := b.creds["github.com"]; ok {
+			t.Fatal("the same-user bare entry was not erased")
+		}
+	})
+
+	t.Run("erase leaves a bare entry with no stored username", func(t *testing.T) {
+		b := newFakeGitCredentialBackend()
+		b.creds["github.com"] = [2]string{"", "anon"}
+		erase(b, "alice")
 		if _, ok := b.creds["github.com"]; !ok {
-			t.Fatal("the bare entry was erased by a named erase")
+			t.Fatal("a username-less bare entry was erased")
+		}
+	})
+
+	t.Run("erase leaves an unreadable bare entry and reports it", func(t *testing.T) {
+		b := newFakeGitCredentialBackend()
+		b.creds["github.com"] = [2]string{"alice", "alice-pw"}
+		fb := &failingBareReadBackend{fakeGitCredentialBackend: b, bare: "github.com"}
+		errOut := erase(fb, "alice")
+		if _, ok := b.creds["github.com"]; !ok {
+			t.Fatal("an unreadable bare entry was erased")
+		}
+		if !strings.Contains(errOut, "leaving it as is") {
+			t.Fatalf("got stderr %q, want a report", errOut)
+		}
+	})
+
+	t.Run("refused user@host erase does not touch the bare entry", func(t *testing.T) {
+		b := newFakeGitCredentialBackend()
+		b.creds["alice@github.com"] = [2]string{"bob", "x"} // account mismatch: refused
+		b.creds["github.com"] = [2]string{"alice", "alice-pw"}
+		erase(b, "alice")
+		if _, ok := b.creds["github.com"]; !ok {
+			t.Fatal("bare entry erased although the user@host erase was refused")
 		}
 	})
 }
+
+func TestRunGitCredentialHelper_GetSoleUserItem(t *testing.T) {
+	get := func(b backend.Backend, input string) (string, string) {
+		var stdout, stderr bytes.Buffer
+		runGitCredentialHelper(b, "get", strings.NewReader(input), &stdout, &stderr)
+		return stdout.String(), stderr.String()
+	}
+	const req = "protocol=https\nhost=github.com\n\n"
+
+	t.Run("exactly one user@host item is returned for a username-less get", func(t *testing.T) {
+		b := newFakeGitCredentialBackend()
+		b.creds["alice@github.com"] = [2]string{"alice", "alice-pw"}
+		b.creds["bob@gitlab.com"] = [2]string{"bob", "bob-pw"}
+		b.creds["carol@sub.github.com"] = [2]string{"carol", "carol-pw"}
+		if out, _ := get(b, req); out != "username=alice\npassword=alice-pw\n" {
+			t.Fatalf("got %q", out)
+		}
+	})
+
+	t.Run("zero items: nothing", func(t *testing.T) {
+		b := newFakeGitCredentialBackend()
+		b.creds["bob@gitlab.com"] = [2]string{"bob", "bob-pw"}
+		if out, errOut := get(b, req); out != "" || errOut != "" {
+			t.Fatalf("got stdout %q stderr %q, want nothing", out, errOut)
+		}
+	})
+
+	t.Run("several items: nothing", func(t *testing.T) {
+		b := newFakeGitCredentialBackend()
+		b.creds["alice@github.com"] = [2]string{"alice", "a"}
+		b.creds["bob@github.com"] = [2]string{"bob", "b"}
+		if out, _ := get(b, req); out != "" {
+			t.Fatalf("got %q, want nothing", out)
+		}
+	})
+
+	t.Run("bare key wins over a sole user@host item", func(t *testing.T) {
+		b := newFakeGitCredentialBackend()
+		b.creds["alice@github.com"] = [2]string{"alice", "a"}
+		b.creds["github.com"] = [2]string{"carol", "c"}
+		if out, _ := get(b, req); out != "username=carol\npassword=c\n" {
+			t.Fatalf("got %q", out)
+		}
+	})
+
+	t.Run("a username containing @ is matched by its stored username", func(t *testing.T) {
+		b := newFakeGitCredentialBackend()
+		b.creds["a@b.org@github.com"] = [2]string{"a@b.org", "pw"}
+		if out, _ := get(b, req); out != "username=a@b.org\npassword=pw\n" {
+			t.Fatalf("got %q", out)
+		}
+	})
+
+	t.Run("candidate whose stored username does not match its key is not returned", func(t *testing.T) {
+		b := newFakeGitCredentialBackend()
+		b.creds["x@github.com"] = [2]string{"someone-else", "pw"}
+		if out, _ := get(b, req); out != "" {
+			t.Fatalf("got %q, want nothing", out)
+		}
+	})
+
+	t.Run("a bare key containing @ is never enumerated", func(t *testing.T) {
+		b := newFakeGitCredentialBackend()
+		b.creds["alice@x@github.com"] = [2]string{"alice", "pw"}
+		if out, _ := get(b, "protocol=https\nhost=x@github.com\n\n"); out != "" {
+			t.Fatalf("got %q, want nothing", out)
+		}
+	})
+
+	t.Run("list failure is reported and nothing is guessed", func(t *testing.T) {
+		b := newFakeGitCredentialBackend()
+		b.creds["alice@github.com"] = [2]string{"alice", "a"}
+		fb := &failingListBackend{fakeGitCredentialBackend: b, err: &backend.ErrUnavailable{Reason: "keychain locked"}}
+		out, errOut := get(fb, req)
+		if out != "" || !strings.Contains(errOut, "keychain locked") {
+			t.Fatalf("got stdout %q stderr %q, want nothing and a report", out, errOut)
+		}
+	})
+
+	t.Run("unsupported list is a silent miss", func(t *testing.T) {
+		b := newFakeGitCredentialBackend()
+		fb := &failingListBackend{fakeGitCredentialBackend: b, err: &backend.ErrNotSupported{}}
+		if out, errOut := get(fb, req); out != "" || errOut != "" {
+			t.Fatalf("got stdout %q stderr %q, want nothing", out, errOut)
+		}
+	})
+
+	t.Run("named get: no diagnostics when the user key misses but the bare fallback hits, nor on a full miss", func(t *testing.T) {
+		b := newFakeGitCredentialBackend()
+		b.creds["github.com"] = [2]string{"alice", "a"}
+		if out, errOut := get(b, "protocol=https\nhost=github.com\nusername=alice\n\n"); out != "username=alice\npassword=a\n" || errOut != "" {
+			t.Fatalf("got stdout %q stderr %q", out, errOut)
+		}
+		if out, errOut := get(b, "protocol=https\nhost=github.com\nusername=zed\n\n"); out != "" || errOut != "" {
+			t.Fatalf("got stdout %q stderr %q, want a silent miss", out, errOut)
+		}
+	})
+}
+
+type failingListBackend struct {
+	*fakeGitCredentialBackend
+	err error
+}
+
+func (f *failingListBackend) List() ([]string, error) { return nil, f.err }
