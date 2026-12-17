@@ -102,7 +102,7 @@ jobs:
             # replaces, and this runner (or the checked-out repo) may already
             # have one configured; the blank entry makes HELPER the only
             # helper git consults below, with no global config touched.
-            printf "protocol=https\nhost=example.com\n\n" \
+            printf "protocol=https\nhost=example.com\nusername=citest\n\n" \
               | GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c credential.helper=$HELPER credential fill \
               > /tmp/git-credential-secret-fill.out
             cat /tmp/git-credential-secret-fill.out
@@ -120,7 +120,7 @@ jobs:
             printf "protocol=https\nhost=example.com\nusername=citest\npassword=citestpw\n\n" \
               | git -c credential.helper= -c credential.helper=$HELPER credential reject
 
-            if printf "protocol=https\nhost=example.com\n\n" \
+            if printf "protocol=https\nhost=example.com\nusername=citest\n\n" \
               | GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c credential.helper=$HELPER credential fill \
               > /tmp/git-credential-secret-fill-after-reject.out 2>&1
             then
