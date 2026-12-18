@@ -35,6 +35,20 @@ func TestFilterGenericTargetNames(t *testing.T) {
 	}
 }
 
+// TestFilterGenericTargetNames_LegacyPrefix: enumerating all credentials
+// reports generic targets as "LegacyGeneric:target=<name>" (#87).
+func TestFilterGenericTargetNames_LegacyPrefix(t *testing.T) {
+	creds := []*nativeCredential{
+		{Type: credTypeGeneric, TargetName: mustUTF16Ptr(t, "LegacyGeneric:target=docker-credential::https://x.invalid")},
+		{Type: credTypeGeneric, TargetName: mustUTF16Ptr(t, "example.com")},
+	}
+	got := filterGenericTargetNames(creds)
+	want := []string{"docker-credential::https://x.invalid", "example.com"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("filterGenericTargetNames() = %v, want %v", got, want)
+	}
+}
+
 // TestFilterGenericTargetNames_Dedup guards the assumption the review
 // flagged as untested: CredEnumerateW is not documented to guarantee unique
 // TargetName values per credential type, so filterGenericTargetNames must
