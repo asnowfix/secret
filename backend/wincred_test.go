@@ -35,6 +35,20 @@ func TestFilterGenericTargetNames(t *testing.T) {
 	}
 }
 
+// TestFilterGenericTargetNames_LegacyPrefix: enumerating all credentials
+// reports generic targets as "LegacyGeneric:target=<name>" (#87).
+func TestFilterGenericTargetNames_LegacyPrefix(t *testing.T) {
+	creds := []*nativeCredential{
+		{Type: credTypeGeneric, TargetName: mustUTF16Ptr(t, "LegacyGeneric:target=docker-credential::https://x.invalid")},
+		{Type: credTypeGeneric, TargetName: mustUTF16Ptr(t, "example.com")},
+	}
+	got := filterGenericTargetNames(creds)
+	want := []string{"docker-credential::https://x.invalid", "example.com"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("filterGenericTargetNames() = %v, want %v", got, want)
+	}
+}
+
 // TestFilterGenericTargetNames_Dedup guards the assumption the review
 // flagged as untested: CredEnumerateW is not documented to guarantee unique
 // TargetName values per credential type, so filterGenericTargetNames must
@@ -156,5 +170,42 @@ func TestFilterGenericTargetNames_ServiceWithAtSign(t *testing.T) {
 	want := []string{"alice@github.com", "bob@github.com", "github.com"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("filterGenericTargetNames() = %v, want %v", got, want)
+	}
+}
+
+// TestCredentialManagerList_RealStore writes a real credential and checks
+// that List reports its bare name, usable with GetUsername and Delete (#87).
+// Windows reports generic targets from CredEnumerateW with a
+// "LegacyGeneric:target=" prefix, which a fabricated nativeCredential cannot
+// reproduce. Runs wherever Credential Manager is usable (CI windows-latest).
+func TestCredentialManagerList_RealStore(t *testing.T) {
+	c := &CredentialManager{}
+	if err := c.IsAvailable(); err != nil {
+		t.Skipf("Credential Manager unavailable: %v", err)
+	}
+	service := "secret-test-87-" + strings.ReplaceAll(t.Name(), "/", "-") + ".invalid"
+	if err := c.Add(service, "user87", "pw87"); err != nil {
+		t.Skipf("cannot write to Credential Manager here: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Delete(service) })
+
+	names, err := c.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	found := false
+	for _, n := range names {
+		if strings.HasPrefix(n, legacyGenericTargetPrefix) {
+			t.Errorf("List returned a prefixed name %q", n)
+		}
+		if n == service {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("List did not return %q", service)
+	}
+	if u, err := c.GetUsername(service); err != nil || u != "user87" {
+		t.Errorf("GetUsername(%q) = %q, %v", service, u, err)
 	}
 }
