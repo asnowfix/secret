@@ -1,3 +1,6 @@
+# Enable auto-merge on Dependabot PRs; GitHub merges them (with a merge commit,
+# never a squash) once the required ci-gate check passes. dependabot-sweep.yml
+# covers PRs this trigger missed.
 name: Dependabot auto-merge
 
 on:
@@ -14,7 +17,7 @@ jobs:
     if: github.actor == 'dependabot[bot]'
     steps:
       - name: Enable auto-merge
-        run: gh pr merge --auto --squash "$PR_URL"
+        run: gh pr merge --auto --merge "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
