@@ -513,6 +513,73 @@ func TestGetPassword_ReturnsSecret(t *testing.T) {
 	}
 }
 
+// The expected renderings below were observed from the real /usr/bin/security
+// against a scratch keychain.
+func TestGetPassword_HexAmbiguity(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, w, g, want string
+	}{
+		{"non-ASCII", "c3a9e282ac\n", "password: 0xC3A9E282AC \n", "é€"},
+		{"non-ASCII with escaped rendering", "70c3a47373\n", `password: 0x70C3A47373  "p\303\244ss"` + "\n", "päss"},
+		{"password that looks like hex", "c3a9\n", `password: "c3a9"` + "\n", "c3a9"},
+		{"trailing newline stays trimmed", "610a\n", `password: 0x610A  "a\012"` + "\n", "a"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, class := range []string{"find-generic-password", "find-internet-password"} {
+				k := newStandInKeychain(t, standInTimeout, map[string]securityResponse{
+					class + " -w": {stdout: tc.w},
+					class + " -g": {stdout: "attributes\n", stderr: tc.g},
+				})
+				got, err := k.GetPassword("example-service")
+				if err != nil || got != tc.want {
+					t.Errorf("%s: GetPassword() = %q, %v, want %q", class, got, err, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestGetPassword_HexAmbiguityUnresolved(t *testing.T) {
+	t.Parallel()
+	for name, g := range map[string]securityResponse{
+		"no password line": {stdout: "attributes\n"},
+		"odd-length hex":   {stderr: "password: 0xABC \n"},
+		"-g fails":         {stderr: "password: \"6162\"\nsecurity: boom\n", exitCode: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := newStandInKeychain(t, standInTimeout, map[string]securityResponse{
+				"find-generic-password -w": {stdout: "6162\n"},
+				"find-generic-password -g": g,
+			})
+			got, err := k.GetPassword("example-service")
+			if got != "" {
+				t.Errorf("GetPassword() = %q, want nothing", got)
+			}
+			unavailable := assertUnavailable(t, "GetPassword()", err)
+			if unavailable != nil && strings.Contains(unavailable.Reason, "6162") {
+				t.Errorf("error leaks the password: %q", unavailable.Reason)
+			}
+		})
+	}
+}
+
+// TestGetPassword_RoundTrip_Live checks the parsing against the real binary.
+func TestGetPassword_RoundTrip_Live(t *testing.T) {
+	skipUnlessLive(t)
+	k, _ := newScratchKeychain(t)
+
+	for i, want := range []string{"plain", "é€", "c3a9", "0xC3A9", `q"uo\te`, "tab\there", "nl\nmid"} {
+		service := fmt.Sprintf("round-trip-%d", i)
+		if err := k.Add(service, "account", want); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := k.GetPassword(service); err != nil || got != want {
+			t.Errorf("GetPassword() = %q, %v, want %q", got, err, want)
+		}
+	}
+}
+
 // TestGetUsername_UnparsableOutput covers a lookup that succeeded but whose
 // output carries no usable "acct" line. That is "could not parse", not
 // "absent" — returning *ErrNotFound here would tell cmd/set.go the credential
