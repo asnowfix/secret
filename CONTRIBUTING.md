@@ -111,6 +111,14 @@ secret delete my-service
 secret version
 ```
 
+To check `git-credential-secret` against the real Credential Manager and alongside Git Credential Manager (bundled with Git for Windows), run:
+
+```powershell
+python3 -I scripts/git-credential-windows-integration.py
+```
+
+It uses a throwaway `secret-itest-<random>.invalid` host, ignores your git configuration, and removes what it created. The GCM checks are skipped if GCM is not installed. The Docker equivalent is `scripts/docker-credential-integration.py` (needs Docker Desktop for the full run).
+
 ## Manual smoke test (macOS)
 
 ```sh
