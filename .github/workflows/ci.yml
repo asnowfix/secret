@@ -27,7 +27,7 @@ jobs:
       - run: go build ./...
       - run: go vet ./...
       - run: go test ./...
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       # Fails if coverage drops below .github/coverage-baseline.json.
@@ -165,7 +165,7 @@ jobs:
       - run: go vet ./...
       # Shorter than the job limit, so a hung test fails instead of being cancelled.
       - run: go test -timeout 5m ./...
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       # Fails if coverage drops below .github/coverage-baseline.json.
