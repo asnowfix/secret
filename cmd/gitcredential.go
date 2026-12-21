@@ -51,7 +51,7 @@ type gitCredentialInput struct {
 // ones.
 func parseGitCredentialInput(r io.Reader) (gitCredentialInput, error) {
 	var in gitCredentialInput
-	scanner := bufio.NewScanner(r)
+	scanner := bufio.NewScanner(skipUTF8BOM(r))
 	for scanner.Scan() {
 		line := scanner.Text()
 		if line == "" {

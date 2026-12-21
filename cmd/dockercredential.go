@@ -65,7 +65,38 @@ func ServeDockerCredentialHelper() {
 	credentials.Package = "github.com/asnowfix/secret"
 	credentials.Version = resolveVersion()
 
-	credentials.Serve(newDockerCredentialHelper(os.Args[1:], selectBackend, runtime.GOOS, os.Stderr))
+	serveDockerCredentials(os.Args[1:], selectBackend, os.Stdin, os.Stdout, os.Stderr, os.Exit)
+}
+
+// serveDockerCredentials is ServeDockerCredentialHelper with its process-wide
+// inputs injected, so that it can run in a test.
+func serveDockerCredentials(args []string, selectFn func() (backend.Backend, error), stdin io.Reader, stdout, stderr io.Writer, exit func(int)) {
+	h := newDockerCredentialHelper(args, selectFn, runtime.GOOS, stderr)
+	handled, err := handleDockerCredentialRequest(h, args, stdin, stdout)
+	if !handled {
+		credentials.Serve(h)
+		return
+	}
+	if err != nil {
+		fmt.Fprintln(stdout, err)
+		exit(1)
+	}
+}
+
+// handleDockerCredentialRequest runs the actions that read a request from stdin
+// like credentials.Serve does, but skips a byte order mark that Windows
+// PowerShell puts in front of piped text (see skipUTF8BOM). It reports false
+// for everything else (list, version, flags, a wrong argument count), which is
+// left to credentials.Serve.
+func handleDockerCredentialRequest(h credentials.Helper, args []string, stdin io.Reader, stdout io.Writer) (bool, error) {
+	if len(args) != 1 {
+		return false, nil
+	}
+	switch args[0] {
+	case credentials.ActionStore, credentials.ActionGet, credentials.ActionErase:
+		return true, credentials.HandleCommand(h, args[0], skipUTF8BOM(stdin), stdout)
+	}
+	return false, nil
 }
 
 // newDockerCredentialHelper selects the backend for the actions that need one.
