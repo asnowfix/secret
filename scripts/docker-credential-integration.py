@@ -25,6 +25,7 @@ import platform
 import secrets
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -341,8 +342,15 @@ class Session:
         htpasswd = self.tmp / "htpasswd"
         htpasswd.write_text(line.strip() + "\n", encoding="utf-8", newline="\n")
         self.container = self.tag
+        # Publish a port chosen here, not "-p 127.0.0.1::5000": on Docker
+        # Desktop (Windows, WSL 2) the daemon cannot log in to a registry on an
+        # auto-assigned port (its HTTPS attempt hangs, so the plain-HTTP
+        # fallback for localhost is never reached), but does on a fixed one.
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            wanted = probe.getsockname()[1]
         steps = (
-            ("create", "--pull", "never", "--name", self.container, "-p", "127.0.0.1::5000",
+            ("create", "--pull", "never", "--name", self.container, "-p", f"127.0.0.1:{wanted}:5000",
              "-e", "REGISTRY_AUTH=htpasswd", "-e", "REGISTRY_AUTH_HTPASSWD_REALM=itest",
              "-e", "REGISTRY_AUTH_HTPASSWD_PATH=/htpasswd", REGISTRY_IMAGE),
             ("cp", str(htpasswd), self.container + ":/htpasswd"),

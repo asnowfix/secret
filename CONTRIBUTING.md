@@ -49,6 +49,14 @@ winget install --id goreleaser.goreleaser -e  # goreleaser — for release dry-r
 
 Restart your terminal after installation so that `go`, `git`, `gh`, and `goreleaser` are on your `PATH`.
 
+**Already have an older Go?** Upgrade it with `winget upgrade --id GoLang.Go -e` from an **elevated** (Administrator) terminal; a non-elevated one fails with `0x80070005 Access is denied`. With `GOTOOLCHAIN=auto` (the default) `go build` and `go test` fetch the 1.26 toolchain named in `go.mod` on their own, but `scripts/coverage-gate.py` then fails with `version "go1.26.0" does not match go tool version "go1.25.x"` until the installed Go is 1.26 or later. Check with `go version`.
+
+To run `scripts/docker-credential-integration.py` without `--skip-docker`, also install Docker Desktop and start it so the daemon is running:
+
+```powershell
+winget install -e --id Docker.DockerDesktop --custom "--accept-license --backend=wsl-2"   # elevated terminal
+```
+
 No C compiler or CGO toolchain is required — the Windows backend calls `Advapi32.dll` via Go syscalls (`CGO_ENABLED=0`).
 
 ## Clone the repository
