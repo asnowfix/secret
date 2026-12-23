@@ -12,7 +12,10 @@ permissions:
 
 jobs:
   goreleaser:
-    runs-on: macos-latest
+    # macOS runner label, from the MACOS_RUNNER repository variable. macos-15-intel
+    # because arm64 runners were often never assigned (2026-12). The fallback
+    # covers fork PRs, which do not receive repository variables.
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v7
         with:
