@@ -11,7 +11,12 @@ permissions:
   pull-requests: write
 
 jobs:
+  # Nothing is published unless the WSL2 test passes on the tagged commit.
+  wsl2:
+    uses: ./.github/workflows/wsl2.yml
+
   goreleaser:
+    needs: wsl2
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7

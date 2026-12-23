@@ -127,6 +127,16 @@ python3 -I scripts/git-credential-windows-integration.py
 
 It uses a throwaway `secret-itest-<random>.invalid` host, ignores your git configuration, and removes what it created. The GCM checks are skipped if GCM is not installed. The Docker equivalent is `scripts/docker-credential-integration.py` (needs Docker Desktop for the full run).
 
+## WSL2 test
+
+`scripts/wsl-integration.py` checks the WSL trampoline for `secret` and both credential helpers against the real Credential Manager. Run it with Windows Python from a checkout on a Windows drive (Windows Go cannot build from `\\wsl.localhost`):
+
+```powershell
+python -I scripts/wsl-integration.py            # uses the default WSL2 distribution
+```
+
+CI runs it on `windows-2025` (`.github/workflows/wsl2.yml`) for every PR and again before a release.
+
 ## Manual smoke test (macOS)
 
 ```sh
@@ -142,7 +152,7 @@ The macOS backend stores entries in the login keychain via `/usr/bin/security`. 
 
 ## Publishing a release
 
-Releases are fully automated via `.github/workflows/release.yml`. Pushing a version tag triggers goreleaser, which:
+Releases are fully automated via `.github/workflows/release.yml`. Pushing a version tag runs the WSL2 test and, if it passes, goreleaser, which:
 
 1. Builds binaries for Linux, macOS, and Windows.
 2. Creates a GitHub Release and uploads the archives.
@@ -206,4 +216,4 @@ goreleaser release --snapshot --clean --skip=publish   # build all artefacts wit
    ```
    `--fill` pre-populates the PR body from `.github/PULL_REQUEST_TEMPLATE.md`. Fill in all sections before submitting.
 
-4. Wait for `ci-gate` to pass before requesting review. It requires the Windows and Linux builds, and fails if the macOS job fails. A macOS job that is cancelled (no runner, or over its time limit) is ignored, so check that it ran when your change touches macOS code.
+4. Wait for `ci-gate` to pass before requesting review. It requires the Windows and Linux builds and the WSL2 test, and fails if the macOS job fails. A macOS job that is cancelled (no runner, or over its time limit) is ignored, so check that it ran when your change touches macOS code.
