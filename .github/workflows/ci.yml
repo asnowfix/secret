@@ -27,7 +27,7 @@ jobs:
       - run: go build ./...
       - run: go vet ./...
       - run: go test ./...
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       # Fails if coverage drops below .github/coverage-baseline.json.
@@ -150,10 +150,13 @@ jobs:
   # macOS hosted runners are sometimes never assigned, which cancels the job.
   # ci-gate ignores a cancelled macOS job, but not a failed one.
   build-macos:
-    name: build (macos-latest)
+    name: build (macos)
     # Pull requests are up to date with main before merging, so skip pushes.
     if: github.event_name != 'push'
-    runs-on: macos-latest
+    # macOS runner label, from the MACOS_RUNNER repository variable. macos-15-intel
+    # because arm64 runners were often never assigned (2026-12). The fallback
+    # covers fork PRs, which do not receive repository variables.
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15-intel' }}
     timeout-minutes: 10 # limits run time, not time waiting for a runner
     steps:
       - uses: actions/checkout@v7
@@ -165,27 +168,34 @@ jobs:
       - run: go vet ./...
       # Shorter than the job limit, so a hung test fails instead of being cancelled.
       - run: go test -timeout 5m ./...
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       # Fails if coverage drops below .github/coverage-baseline.json.
       - run: python3 -I scripts/coverage-gate.py
 
+  # The WSL-to-Windows trampoline, on a real WSL2 distribution.
+  wsl2:
+    uses: ./.github/workflows/wsl2.yml
+
   # The only check branch protection should require. always() matters: a skipped
   # required check counts as passing, so this job must run and fail explicitly.
   ci-gate:
     if: always()
-    needs: [build, build-macos]
+    needs: [build, build-macos, wsl2]
     runs-on: ubuntu-latest
     steps:
-      - name: Require Linux and Windows, and macOS unless it was cancelled
+      - name: Require Linux, Windows and WSL2, and macOS unless it was cancelled
         env:
           BUILD: ${{ needs.build.result }}
           MACOS: ${{ needs.build-macos.result }}
+          WSL2: ${{ needs.wsl2.result }}
         run: |
           echo "Linux and Windows: $BUILD"
           echo "macOS: $MACOS"
+          echo "WSL2: $WSL2"
           [ "$BUILD" = success ] || exit 1
+          [ "$WSL2" = success ] || exit 1
           case "$MACOS" in
             success|skipped) ;;
             # "abandoned": GitHub never assigned a runner. "cancelled": time limit.
