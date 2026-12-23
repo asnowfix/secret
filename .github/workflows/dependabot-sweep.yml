@@ -1,0 +1,34 @@
+# Safety net for dependabot-auto-merge.yml: every few hours, enable auto-merge
+# (merge commit) on each open Dependabot PR, and ask Dependabot to rebase a PR
+# that has fallen behind the base branch (branch protection requires an
+# up-to-date branch, and Dependabot only rebases on its own after a conflict).
+# GitHub then merges each PR once the required ci-gate check passes.
+name: Dependabot sweep
+
+on:
+  schedule:
+    - cron: "17 */4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enable auto-merge and rebase stale PRs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for pr in $(gh pr list --author "app/dependabot" --state open --json number --jq '.[].number'); do
+            echo "PR #$pr"
+            gh pr merge "$pr" --auto --merge || echo "  could not enable auto-merge"
+            state=$(gh pr view "$pr" --json mergeStateStatus --jq .mergeStateStatus)
+            echo "  merge state: $state"
+            if [ "$state" = "BEHIND" ]; then
+              gh pr comment "$pr" --body "@dependabot rebase"
+            fi
+          done

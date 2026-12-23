@@ -1,0 +1,31 @@
+# Called by ci.yml on every PR and push, and by release.yml before anything is published.
+name: WSL2
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trampoline:
+    # windows-2022 has no WSL2. GitHub does not officially support nested
+    # virtualisation, so a runner image update can break this job.
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          cache: true
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
+        with:
+          distribution: Ubuntu-24.04
+          wsl-version: 2
+          additional-packages: git
+      - run: python -I scripts/wsl-integration.py --distro Ubuntu-24.04
