@@ -3,8 +3,11 @@
 # covers PRs this trigger missed.
 name: Dependabot auto-merge
 
+# Not pull_request_target: GitHub blocks it by default in public repositories
+# (startup_failure). Dependabot's pull_request token is read-only unless raised
+# by the permissions block below.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
