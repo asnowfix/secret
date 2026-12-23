@@ -11,7 +11,12 @@ permissions:
   pull-requests: write
 
 jobs:
+  # Nothing is published unless the WSL2 test passes on the tagged commit.
+  wsl2:
+    uses: ./.github/workflows/wsl2.yml
+
   goreleaser:
+    needs: wsl2
     # macOS runner label, from the MACOS_RUNNER repository variable. macos-15-intel
     # because arm64 runners were often never assigned (2026-12). The fallback
     # covers fork PRs, which do not receive repository variables.

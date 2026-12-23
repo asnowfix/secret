@@ -174,21 +174,28 @@ jobs:
       # Fails if coverage drops below .github/coverage-baseline.json.
       - run: python3 -I scripts/coverage-gate.py
 
+  # The WSL-to-Windows trampoline, on a real WSL2 distribution.
+  wsl2:
+    uses: ./.github/workflows/wsl2.yml
+
   # The only check branch protection should require. always() matters: a skipped
   # required check counts as passing, so this job must run and fail explicitly.
   ci-gate:
     if: always()
-    needs: [build, build-macos]
+    needs: [build, build-macos, wsl2]
     runs-on: ubuntu-latest
     steps:
-      - name: Require Linux and Windows, and macOS unless it was cancelled
+      - name: Require Linux, Windows and WSL2, and macOS unless it was cancelled
         env:
           BUILD: ${{ needs.build.result }}
           MACOS: ${{ needs.build-macos.result }}
+          WSL2: ${{ needs.wsl2.result }}
         run: |
           echo "Linux and Windows: $BUILD"
           echo "macOS: $MACOS"
+          echo "WSL2: $WSL2"
           [ "$BUILD" = success ] || exit 1
+          [ "$WSL2" = success ] || exit 1
           case "$MACOS" in
             success|skipped) ;;
             # "abandoned": GitHub never assigned a runner. "cancelled": time limit.
