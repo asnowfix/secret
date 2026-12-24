@@ -65,6 +65,11 @@ func TestBuiltBinary(t *testing.T) {
 		return string(out), 0
 	}
 
+	// On WSL the binary hands every request that needs a backend to its Windows
+	// counterpart, whatever WSL_DISTRO_NAME says, so those cases cannot run.
+	version, _ := os.ReadFile("/proc/version")
+	wsl := strings.Contains(strings.ToLower(string(version)), "microsoft")
+
 	for _, tc := range []struct {
 		name  string
 		stdin string
@@ -80,8 +85,10 @@ func TestBuiltBinary(t *testing.T) {
 		{"store without username", `{"ServerURL":"a.invalid","Secret":"x"}`, []string{"store"}, 1, "no credentials username"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if wsl && len(tc.args) == 1 && (tc.args[0] == "get" || tc.args[0] == "erase" || tc.args[0] == "store") {
+				t.Skip("needs a backend: WSL trampolines to Windows")
+			}
 			out, code := run(tc.stdin, tc.args...)
-			// On WSL the trampoline would answer instead; CI never runs there.
 			if code != tc.code || !strings.HasPrefix(out, tc.want) {
 				t.Fatalf("got exit %d, stdout %q; want exit %d, stdout starting %q", code, out, tc.code, tc.want)
 			}
@@ -90,6 +97,9 @@ func TestBuiltBinary(t *testing.T) {
 
 	// Backend errors must arrive on stdout, where Docker's own client reads them.
 	t.Run("client sees backend error", func(t *testing.T) {
+		if wsl {
+			t.Skip("needs a backend: WSL trampolines to Windows")
+		}
 		env := map[string]string{"SECRET_BACKEND": "no-such-backend"}
 		_, err := client.List(client.NewShellProgramFuncWithEnv(binary, &env))
 		if err == nil || !strings.Contains(err.Error(), "no-such-backend") {
