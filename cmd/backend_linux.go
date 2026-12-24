@@ -26,10 +26,9 @@ func selectBackend() (backend.Backend, error) {
 	// want the Windows host's credentials, not a WSL-local keyring, even
 	// if a Secret Service daemon happens to be running inside WSL. This is
 	// also issue #7's design question 4: SECRET_BACKEND is deliberately
-	// *not* consulted here to suppress the trampoline. syscall.Exec passes
-	// os.Environ() through unchanged, so a SECRET_BACKEND set on the WSL
-	// side already reaches secret.exe/git-credential-secret.exe on the
-	// Windows host and is honoured there (see cmd/backend_windows.go) — the
+	// *not* consulted here to suppress the trampoline. The Windows binary
+	// reads it instead (see cmd/backend_windows.go), but WSL forwards it
+	// there only if the user lists SECRET_BACKEND in WSLENV — the
 	// conservative behaviour that needs no maintainer decision. Making the
 	// variable suppress the trampoline instead would change a documented
 	// invariant ("must ... unconditionally win over any native Linux
