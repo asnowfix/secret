@@ -84,6 +84,10 @@ The user must answer or cancel the GNOME dialog; an agent cannot. Locking is rev
 
 Not yet verified: `set` over an existing item while locked and cancelled, and `list` while locked.
 
+## Packaging
+
+Distribution through package managers is planned in #99. Research and decisions live in `docs/packaging/`; the files that get submitted live in `packaging/` (`packaging/homebrew/` for the Homebrew formula, with its Linux validation commands in its README). The formula builds from the tag's source tarball, so never move or re-create a published tag. Release artefacts still come from `.goreleaser.yaml`; do not change it for packaging work without an issue.
+
 ## Commits and PRs
 
 Do NOT include `Co-Authored-By` trailers or `Generated with Claude Code` strings in commit messages or PR descriptions.
