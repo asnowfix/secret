@@ -1,0 +1,86 @@
+go.vendors          golang.org/x/text \
+                        lock    v0.28.0 \
+                        rmd160  e5ab05d3bbb0adafb3984b7d33035c018b6a164a \
+                        sha256  f11d445bbe3c12de14510103f18253b1840863ae66bebe2dfd65eceddb2be645 \
+                        size    8974651 \
+                    golang.org/x/sys \
+                        lock    v0.51.0 \
+                        rmd160  066f6bb7575bfd7a5daab132be15d1038229b300 \
+                        sha256  05678d812337c44b66cee99917d4e9798a81beddde690ecee178e41a1b550e9d \
+                        size    1581348 \
+                    go.yaml.in/yaml/v3 \
+                        repo    github.com/yaml/go-yaml \
+                        lock    v3.0.4 \
+                        rmd160  ff5bc97155b2782fe3dfa394c8be1f8e71cee5ab \
+                        sha256  6dc0cc7a57fb7bc812563a18a71aee2a08d866adc4415cd7eba2bafc3c6185e3 \
+                        size    92702 \
+                    github.com/subosito/gotenv \
+                        lock    v1.6.0 \
+                        rmd160  d99c048eeaed43103fbf28a86902dc5a2311f980 \
+                        sha256  b5890171316a97614d5a45363350e9c575dfc61ec8249742e68ae97ca21a444c \
+                        size    11487 \
+                    github.com/spf13/viper \
+                        lock    v1.21.0 \
+                        rmd160  46819f217f838f1e5b3cf75fa9c80a6721c4f064 \
+                        sha256  468a7844ec08b82e0b82187b31a340ec369a63c52eaeccc32c0e25690335e987 \
+                        size    122030 \
+                    github.com/spf13/pflag \
+                        lock    v1.0.10 \
+                        rmd160  eb2e68c61d88ce1e22cf4b75b31de9815ee375b5 \
+                        sha256  8e29e9893c782030a639e4e1ff4442cef352fa54b64aaa11c35163d550ce10dd \
+                        size    63166 \
+                    github.com/spf13/cobra \
+                        lock    v1.10.2 \
+                        rmd160  88d3b436be943e051ed95bb512ad07508cffab97 \
+                        sha256  35dc1e3b51a9ef4bee86dc22d335293a1d9d9cae242a6efc605fee8f75808d31 \
+                        size    201456 \
+                    github.com/spf13/cast \
+                        lock    v1.10.0 \
+                        rmd160  35f8a183f86e8dd1efd3c7f644ebcd92c8381b03 \
+                        sha256  dd33410713e819171521d94c8588776c11934b25a94ba0306d4e46f8d7ba7d2d \
+                        size    24181 \
+                    github.com/spf13/afero \
+                        lock    v1.15.0 \
+                        rmd160  1dd03d94a671ce5511fee348496eda76fe730fe3 \
+                        sha256  a7af413dee27d418f1caabe2a3be5eb8245d9de3874d680e923e487b0fd6c43f \
+                        size    95836 \
+                    github.com/sourcegraph/conc \
+                        lock    5f936abd7ae8 \
+                        rmd160  31c3404558cb5b3df433d1f3b1f52f4aa500c2a7 \
+                        sha256  5e81a1d3b94e86f389ee16cfd61ff63406df4dcc08003df68a3bf2618a48411b \
+                        size    24954 \
+                    github.com/sagikazarmark/locafero \
+                        lock    v0.11.0 \
+                        rmd160  d7a86ab29bd17dc5203f9cf2e96182d7ab8c8199 \
+                        sha256  1a0dd29f1088592c9de5860e4dca10aafed7a87a820b5b070bc1fe83942429c6 \
+                        size    10100 \
+                    github.com/pelletier/go-toml/v2 \
+                        lock    v2.2.4 \
+                        rmd160  c6b4175dbd349733e98c60281e26019a058414e4 \
+                        sha256  490e728a2d923c63d04783a021b5727545f032979233b0bc6b4e20959e35614d \
+                        size    910386 \
+                    github.com/inconshreveable/mousetrap \
+                        lock    v1.1.0 \
+                        rmd160  88f9577df93ac0f8801d8960adc7f28e38867f3e \
+                        sha256  f69af10ff08c0e87f92dac3ee5172d8ed02463725b74edfc8943ef018a1a632d \
+                        size    5343 \
+                    github.com/godbus/dbus/v5 \
+                        lock    v5.2.4 \
+                        rmd160  b738839837d51ffd0c07d741ab3e0b7f4653891a \
+                        sha256  35f02831049ebaa17524884ae85f3966325f90c537a0927d3e9eb2694f3db1d0 \
+                        size    81481 \
+                    github.com/go-viper/mapstructure/v2 \
+                        lock    v2.4.0 \
+                        rmd160  05995801229f38d733bd89c6fddc18b634380ec4 \
+                        sha256  cea95a872d7dbfcfe327f65a1299871ddf75dec2a21efab6f1a0294d16e8a45f \
+                        size    53320 \
+                    github.com/fsnotify/fsnotify \
+                        lock    v1.9.0 \
+                        rmd160  24b514b003e8a613b938e13f7df3ba60dc755499 \
+                        sha256  46aaaf931594e32ce1e087da58dc8d3e27f0e34eaca38a9280f6c10a198d4166 \
+                        size    73949 \
+                    github.com/docker/docker-credential-helpers \
+                        lock    v0.9.14 \
+                        rmd160  8479ef8c29c229c98a438553ece5003cf87a2c81 \
+                        sha256  78a3a605cc73a681ee9f9fef558149e2c2a5686ed11e556415afcbd8f1cf5fc9 \
+                        size    295512
