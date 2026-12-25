@@ -1,0 +1,53 @@
+# Checks packaging/homebrew/secret.rb, which builds the released tag it names.
+name: Homebrew formula
+
+on:
+  pull_request:
+    paths: [packaging/homebrew/**, .github/workflows/homebrew.yml]
+  push:
+    branches: [main]
+    paths: [packaging/homebrew/**, .github/workflows/homebrew.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  formula:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Intel and Apple Silicon. Not a required check: macOS runners are
+        # sometimes never assigned.
+        os: [ubuntu-latest, macos-15-intel, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Style, audit, build from source, test
+        run: |
+          # Linux runners ship brew but leave it off PATH.
+          if [ "$RUNNER_OS" = Linux ]; then
+            eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+            echo "$HOMEBREW_PREFIX/bin" >> "$GITHUB_PATH"
+          fi
+          brew tap-new --no-git local/secret
+          if brew commands --quiet | grep -qx trust; then brew trust local/secret; fi
+          cp packaging/homebrew/secret.rb "$(brew --repository local/secret)/Formula/secret.rb"
+          brew style local/secret/secret
+          brew audit --strict --new --online local/secret/secret
+          brew install --build-from-source local/secret/secret
+          brew test local/secret/secret
+      - name: Keychain round trip with the installed binary (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          secret="$(brew --prefix local/secret/secret)/bin/secret"
+          name="secret-brew-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          value="throwaway-$RANDOM$RANDOM"
+          trap '"$secret" delete "$name" >/dev/null 2>&1 || true' EXIT
+          "$secret" set "$name" ci "$value" </dev/null
+          test "$("$secret" password "$name")" = "$value"
+          "$secret" delete "$name"
+          ! "$secret" password "$name"

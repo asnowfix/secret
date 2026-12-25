@@ -11,10 +11,11 @@ and issue #100. Nothing here is submitted to Homebrew and no tap repo exists yet
 
 ## The `test do` block
 
-All four checks work with no keychain, D-Bus session or network:
+All checks work with no keychain, D-Bus session or network:
 
 - `secret version` prints `v<version>`.
 - `docker-credential-secret version` prints `docker-credential-secret (github.com/asnowfix/secret) v<version>`.
+- `SECRET_BACKEND=no-such-backend secret password x` exits 1 and names the rejected value.
 - `echo | docker-credential-secret get` exits 1 with `no credentials server URL`, before any
   secret store is opened (`cmd/docker-credential-secret/main_test.go` relies on the same property).
 - `git-credential-secret` with no operation exits 1 with its usage line. It has no version flag,
@@ -48,6 +49,19 @@ linked into `bin`) and `brew test` all passed.
 Observed warnings, not failures: brew prints "building from source is not supported" and
 "Tier 3 configuration" for the container, and a Landlock warning about network denial
 (kernel ABI 8 found, 10 wanted).
+
+## CI
+
+`.github/workflows/homebrew.yml` runs style, audit, build from source and `brew test` on
+Linux, Intel macOS and Apple Silicon macOS whenever `packaging/homebrew/` changes. On macOS
+it then stores, reads and deletes a throwaway Keychain entry with the brew-built binary,
+which `brew test` cannot do in its sandbox. It builds the released tag the formula names,
+not the code in the pull request.
+
+## Releases
+
+The formula's `sha256` is that of the tag's source tarball, so use `vX.Y.Z` tags and never
+move or re-create a published one. Fix a bad release with a new version.
 
 ## What Linux does not cover
 

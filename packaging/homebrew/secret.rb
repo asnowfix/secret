@@ -1,5 +1,5 @@
 class Secret < Formula
-  desc "Standalone CLI masquerading the desktop's built-in secret manager(s)"
+  desc "CLI for the desktop's built-in secret stores"
   homepage "https://github.com/asnowfix/secret"
   url "https://github.com/asnowfix/secret/archive/refs/tags/v0.4.1.tar.gz"
   sha256 "366a94e0763865b06eaa3b25e818f2bb139d93419698e03dbdce34a129feea0c"
@@ -24,6 +24,11 @@ class Secret < Formula
 
     assert_match "docker-credential-secret (github.com/asnowfix/secret) v#{version}",
                  shell_output("#{bin}/docker-credential-secret version")
+
+    # An unknown backend name goes through the real command and backend
+    # selection, and is rejected before any secret store is opened.
+    assert_match "no-such-backend",
+                 shell_output("SECRET_BACKEND=no-such-backend #{bin}/secret password brew-test 2>&1", 1)
 
     # Rejected before any secret store is opened (no server URL on stdin).
     assert_match "no credentials server URL",
