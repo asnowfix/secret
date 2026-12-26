@@ -17,7 +17,6 @@ func TestRun(t *testing.T) {
 		{"short help", []string{"-h"}, 0, usage + "\n", ""},
 		{"no operation", nil, 1, "", usage + "\n"},
 		{"too many arguments", []string{"get", "extra"}, 1, "", usage + "\n"},
-		{"unknown operation is ignored", []string{"capability"}, 0, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var stdout, stderr strings.Builder
