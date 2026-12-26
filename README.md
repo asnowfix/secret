@@ -134,7 +134,7 @@ which secret.exe
 ```sh
 secret login <service>          # retrieve account/username
 secret password <service>       # retrieve password
-secret set <service> [account] <password>  # store credential (overwrites if exists)
+secret set <service> [account] <password>  # store credential (asks before overwriting; -y skips)
 secret delete <service>         # remove credential
 secret edit                     # open native UI
 secret list                     # list service names of all secrets in the backend

@@ -28,15 +28,28 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/asnowfix/secret/cmd"
 )
 
+const usage = "usage: git-credential-secret <get|store|erase>"
+
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: git-credential-secret <get|store|erase>")
-		os.Exit(1)
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
+
+// run handles the help flags and hands every other single argument to the
+// helper, which ignores operations it does not know, as git's protocol expects.
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) != 1 {
+		fmt.Fprintln(stderr, usage)
+		return 1
 	}
-	os.Exit(cmd.RunGitCredentialHelper(os.Args[1], os.Stdin, os.Stdout, os.Stderr))
+	if args[0] == "-h" || args[0] == "--help" {
+		fmt.Fprintln(stdout, usage)
+		return 0
+	}
+	return cmd.RunGitCredentialHelper(args[0], stdin, stdout, stderr)
 }
