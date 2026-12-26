@@ -14,7 +14,7 @@ import (
 
 var setCmd = &cobra.Command{
 	Use:   "set <service> [<account>] <password>",
-	Short: "Store a credential in the secret store (overwrites if exists)",
+	Short: "Store a credential in the secret store (asks before overwriting)",
 	Args:  cobra.RangeArgs(2, 3),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		var service, account, password string
