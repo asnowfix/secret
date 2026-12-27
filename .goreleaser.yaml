@@ -113,6 +113,7 @@ checksum:
 release:
   draft: false
   prerelease: auto
+  make_latest: false
 
 scoops:
   - name: secret
@@ -122,7 +123,7 @@ scoops:
     homepage: https://github.com/asnowfix/secret
     description: Cross-platform CLI for native secret stores
     license: Apache-2.0
-    skip_upload: auto
+    skip_upload: true
 
 winget:
   - name: secret
