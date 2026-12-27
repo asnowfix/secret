@@ -176,6 +176,8 @@ Under WSL, a WSL-built `git-credential-secret` trampolines to `git-credential-se
 
 Shells out to `/usr/bin/security` targeting `~/Library/Keychains/login.keychain-db`. This is the default macOS backend as of [#44](https://github.com/asnowfix/secret/issues/44): `Keychain.Add` passes `-T /usr/bin/security`, which grants the stored item non-interactive access to that fixed, stable binary rather than to whichever binary happened to create it. That is what makes `secret` and `git-credential-secret` able to read each other's credentials — a plain `SecItemAdd` (see PasswordsApp below) ACL-binds the item to the creating executable instead, and a cross-binary read of the password then fails.
 
+Passwords are read with `find-generic-password -w`. That prints anything outside printable ASCII as bare hex, so output that could be such a dump is checked with a second `-g` lookup, which tells `é` apart from the password `c3a9`.
+
 `secret list` parses `security dump-keychain` output for `svce`/`srvr` attributes, which is metadata visible without unlocking the keychain.
 
 `-k` / `--keychain` is still accepted on every command for backward compatibility with existing scripts, but is a no-op now that `Keychain` is the default — it used to force this backend over `PasswordsApp`; it still means "use Keychain", which now happens to be true unconditionally.

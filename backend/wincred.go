@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os/exec"
 	"runtime"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -206,6 +207,8 @@ func (c *CredentialManager) List() ([]string, error) {
 	return filterGenericTargetNames(credPtrs), nil
 }
 
+const legacyGenericTargetPrefix = "LegacyGeneric:target="
+
 // filterGenericTargetNames extracts the target (service) names of
 // CRED_TYPE_GENERIC credentials, deduplicated and sorted.
 func filterGenericTargetNames(creds []*nativeCredential) []string {
@@ -214,7 +217,11 @@ func filterGenericTargetNames(creds []*nativeCredential) []string {
 		if cred.Type != credTypeGeneric || cred.TargetName == nil {
 			continue
 		}
-		names = append(names, windows.UTF16PtrToString(cred.TargetName))
+		name := windows.UTF16PtrToString(cred.TargetName)
+		// CredEnumerateW with CRED_ENUMERATE_ALL_CREDENTIALS reports generic
+		// targets as "LegacyGeneric:target=<name>"; CredReadW and CredDeleteW
+		// want the bare name (#87).
+		names = append(names, strings.TrimPrefix(name, legacyGenericTargetPrefix))
 	}
 	return DedupeSortServices(names)
 }
