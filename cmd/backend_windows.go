@@ -6,21 +6,19 @@ import (
 	"github.com/asnowfix/secret/backend"
 )
 
-// windowsBackendNames lists the SECRET_BACKEND values accepted on Windows,
-// in display order for errUnrecognisedBackend. There is only one backend
-// today, but an unrecognised value is still a hard error rather than a
+// platformBackends lists the Windows backends. There is only one today, but an unrecognised value is still a hard error rather than a
 // silent fall-back (issue #7's design question 1) — this also matters for
 // a value that arrives here via the WSL trampoline (cmd/backend_linux.go),
 // since syscall.Exec passes the WSL side's environment through unchanged
 // and a typo made on the Linux side should surface here rather than be
 // swallowed.
-var windowsBackendNames = []string{"credential-manager"}
+var platformBackends = backendTable{
+	{"credential-manager", func() backend.Backend { return backend.NewCredentialManager() }},
+}
+
+// windowsBackendNames lists the SECRET_BACKEND values platformBackends accepts.
+var windowsBackendNames = platformBackends.names()
 
 func selectBackend() (backend.Backend, error) {
-	switch name := backendEnvValue(); name {
-	case "", "credential-manager":
-		return backend.NewCredentialManager(), nil
-	default:
-		return nil, errUnrecognisedBackend(name, "windows", windowsBackendNames)
-	}
+	return platformBackends.resolve(backendEnvValue(), "windows")
 }

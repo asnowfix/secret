@@ -13,9 +13,13 @@ import (
 	"github.com/asnowfix/secret/backend"
 )
 
-// linuxBackendNames lists the SECRET_BACKEND values accepted by the native
-// (non-WSL) Linux path, in display order for errUnrecognisedBackend.
-var linuxBackendNames = []string{"secret-service"}
+// platformBackends lists the backends of the native (non-WSL) Linux path.
+var platformBackends = backendTable{
+	{"secret-service", func() backend.Backend { return backend.NewSecretService() }},
+}
+
+// linuxBackendNames lists the SECRET_BACKEND values platformBackends accepts.
+var linuxBackendNames = platformBackends.names()
 
 func selectBackend() (backend.Backend, error) {
 	// trampolineToWindows never returns: it either syscall.Execs onto this
@@ -36,15 +40,10 @@ func selectBackend() (backend.Backend, error) {
 	if isWSL() {
 		trampolineToWindows()
 	}
-	// Native Secret Service backend (GNOME Keyring, KWallet, ...). Only one
-	// value is accepted today, but an unrecognised one is still a hard
-	// error rather than a silent fall-back (issue #7's design question 1).
-	switch name := backendEnvValue(); name {
-	case "", "secret-service":
-		return backend.NewSecretService(), nil
-	default:
-		return nil, errUnrecognisedBackend(name, "linux", linuxBackendNames)
-	}
+	// Native Secret Service backend (GNOME Keyring, KWallet, ...). An
+	// unrecognised value is a hard error rather than a silent fall-back
+	// (issue #7's design question 1).
+	return platformBackends.resolve(backendEnvValue(), "linux")
 }
 
 func isWSL() bool {

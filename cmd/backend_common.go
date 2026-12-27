@@ -4,8 +4,41 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/asnowfix/secret/backend"
 	"github.com/spf13/viper"
 )
+
+// backendEntry ties one SECRET_BACKEND value to the constructor it selects.
+type backendEntry struct {
+	name string
+	new  func() backend.Backend
+}
+
+// backendTable is a platform's list of backends. Each cmd/backend_<os>.go
+// declares one as platformBackends, and it is the only place on that platform
+// that lists its names: selection and the unrecognised-value error both read
+// it, so they cannot disagree (issue #65). The first entry is the default.
+type backendTable []backendEntry
+
+// names returns the accepted SECRET_BACKEND values, in display order.
+func (t backendTable) names() []string {
+	names := make([]string, len(t))
+	for i, e := range t {
+		names[i] = e.name
+	}
+	return names
+}
+
+// resolve returns the backend called name, or the default for "". goos only
+// phrases the error for a name the table does not hold.
+func (t backendTable) resolve(name, goos string) (backend.Backend, error) {
+	for i, e := range t {
+		if e.name == name || (i == 0 && name == "") {
+			return e.new(), nil
+		}
+	}
+	return nil, errUnrecognisedBackend(name, goos, t.names())
+}
 
 // knownBackendNames maps every SECRET_BACKEND value recognised on *any*
 // platform to the GOOS value(s) it is valid on. cmd/backend_<os>.go files

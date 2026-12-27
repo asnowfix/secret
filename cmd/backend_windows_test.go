@@ -50,13 +50,9 @@ func TestSelectBackend_Windows_UnrecognisedEnvValueErrors(t *testing.T) {
 	}
 }
 
-// TestSelectBackend_Windows_AllOwnNamesAccepted is the intra-platform
-// consistency check for "must fix 1" in the PR #63 review — see the darwin
-// equivalent (TestSelectBackend_Darwin_AllOwnNamesAccepted) for the full
-// rationale, which applies identically here: windowsBackendNames and
-// selectBackend()'s switch cases are hand-written lists in the same file
-// that must agree, and this catches a name the slice claims is valid on
-// windows but that the switch actually rejects.
+// TestSelectBackend_Windows_AllOwnNamesAccepted checks that selectBackend()
+// accepts every name in platformBackends, so that it cannot grow a check of
+// its own that disagrees with the table.
 func TestSelectBackend_Windows_AllOwnNamesAccepted(t *testing.T) {
 	for _, name := range windowsBackendNames {
 		t.Run(name, func(t *testing.T) {
