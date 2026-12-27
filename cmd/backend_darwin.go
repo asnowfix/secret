@@ -33,9 +33,15 @@ func init() {
 		"opt into the legacy Passwords.app backend instead of the Keychain default; NOTE: credentials it stores are ACL-bound to the creating binary, so secret and git-credential-secret cannot read each other's passwords back (issue #44)")
 }
 
-// darwinBackendNames lists the SECRET_BACKEND values accepted on macOS, in
-// display order for errUnrecognisedBackend.
-var darwinBackendNames = []string{"keychain", "passwords-app"}
+// platformBackends lists the macOS backends. Keychain comes first, so it is
+// the default.
+var platformBackends = backendTable{
+	{"keychain", func() backend.Backend { return backend.NewKeychain() }},
+	{"passwords-app", func() backend.Backend { return backend.NewPasswordsApp() }},
+}
+
+// darwinBackendNames lists the SECRET_BACKEND values platformBackends accepts.
+var darwinBackendNames = platformBackends.names()
 
 // selectBackend returns Keychain unless overridden. Two overrides exist,
 // and --passwords-app wins when both are given (issue #7's design
@@ -75,25 +81,11 @@ func selectBackend() (backend.Backend, error) {
 	return resolveBackendName(backendEnvValue())
 }
 
-// resolveBackendName is the single source of truth for "which SECRET_BACKEND
-// values darwin accepts": it is the only place that lists them, and both
-// selectBackend's normal (non-flag) path and validateBackendEnvIgnoredByFlag
-// below call it, so the two cannot drift apart the way darwinBackendNames
-// and this switch once could (see the review that added this function:
-// validateBackendEnvIgnoredByFlag originally carried its own hand-written
-// copy of this switch's cases, a fourth hand-synchronised list alongside
-// the three "must fix 1" in PR #63's review already addressed).
+// resolveBackendName looks name up in platformBackends. selectBackend's
+// normal path and validateBackendEnvIgnoredByFlag below both call it, so the
+// two agree on which names are valid.
 func resolveBackendName(name string) (backend.Backend, error) {
-	switch name {
-	case "":
-		return backend.NewKeychain(), nil
-	case "keychain":
-		return backend.NewKeychain(), nil
-	case "passwords-app":
-		return backend.NewPasswordsApp(), nil
-	default:
-		return nil, errUnrecognisedBackend(name, "darwin", darwinBackendNames)
-	}
+	return platformBackends.resolve(name, "darwin")
 }
 
 // validateBackendEnvIgnoredByFlag reports, on stderr, a SECRET_BACKEND
@@ -101,8 +93,8 @@ func resolveBackendName(name string) (backend.Backend, error) {
 // see selectBackend's doc comment above for why the flag still wins
 // unconditionally. It reuses resolveBackendName purely for its error,
 // discarding the backend, rather than re-deciding validity itself: that is
-// what keeps this path from being able to disagree with selectBackend's own
-// switch about which names are valid. A value that is merely a different
+// what keeps this path from being able to disagree with selectBackend about
+// which names are valid. A value that is merely a different
 // valid choice than the flag's (e.g. SECRET_BACKEND=keychain alongside
 // --passwords-app) resolves without error and stays silent — that's the
 // ordinary, working precedence case. A warning rather than an error because

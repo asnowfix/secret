@@ -1,8 +1,12 @@
 package cmd
 
 import (
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/asnowfix/secret/backend"
 )
 
 func TestErrUnrecognisedBackend_Typo(t *testing.T) {
@@ -62,5 +66,44 @@ func TestErrUnrecognisedBackend_ShowsInteriorWhitespaceEscaped(t *testing.T) {
 	msg := errUnrecognisedBackend("key\tchain", "darwin", []string{"keychain"}).Error()
 	if !strings.Contains(msg, `"key\tchain"`) {
 		t.Errorf("error %q does not show the tab escaped", msg)
+	}
+}
+
+func TestBackendTableResolve(t *testing.T) {
+	built := ""
+	entry := func(name string) backendEntry {
+		return backendEntry{name, func() backend.Backend { built = name; return nil }}
+	}
+	table := backendTable{entry("first"), entry("second")}
+
+	for _, tc := range []struct{ in, want string }{
+		{"", "first"}, {"first", "first"}, {"second", "second"},
+	} {
+		built = ""
+		if _, err := table.resolve(tc.in, "linux"); err != nil {
+			t.Fatalf("resolve(%q): %v", tc.in, err)
+		}
+		if built != tc.want {
+			t.Errorf("resolve(%q) built %q, want %q", tc.in, built, tc.want)
+		}
+	}
+
+	built = ""
+	_, err := table.resolve("third", "linux")
+	if err == nil || !strings.Contains(err.Error(), "first, second") {
+		t.Errorf("resolve(%q) error = %v, want one listing the table's names", "third", err)
+	}
+	if built != "" {
+		t.Errorf("resolve(%q) built %q, want nothing", "third", built)
+	}
+}
+
+// knownBackendNames is still written by hand, because one build cannot see
+// another platform's table. This checks the running platform's share of it.
+func TestKnownBackendNamesCoverThisPlatform(t *testing.T) {
+	for _, name := range platformBackends.names() {
+		if !slices.Contains(knownBackendNames[name], runtime.GOOS) {
+			t.Errorf("knownBackendNames[%q] does not include %s", name, runtime.GOOS)
+		}
 	}
 }
